@@ -70,9 +70,6 @@ func (c *checker) checkRegistryAgainstPolicy() {
 			finding.Rule = "S1 / rules.yaml"
 			finding.Fix = "fix the field the rule set names"
 		}
-		if v.Source >= 0 {
-			finding.Subject = v.Field
-		}
 		c.add(finding)
 	}
 }
