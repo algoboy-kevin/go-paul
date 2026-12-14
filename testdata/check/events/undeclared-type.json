@@ -1,0 +1,23 @@
+{
+  "schema_version": 1,
+  "envelope": [
+    "ts_ns",
+    "mono_ns",
+    "seq",
+    "run_id",
+    "type",
+    "venue",
+    "symbol",
+    "payload"
+  ],
+  "types": {
+    "ghost": {
+      "promoted_columns": [
+        {
+          "name": "qty",
+          "parquet_type": "float64"
+        }
+      ]
+    }
+  }
+}

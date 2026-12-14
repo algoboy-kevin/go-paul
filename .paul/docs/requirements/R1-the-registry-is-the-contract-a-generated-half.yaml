@@ -21,7 +21,8 @@ criteria:
     evidence_level: unit
   - id: R1.3
     text: "Given a row whose authored half is missing a field, when check runs, then it reports the row, the field and the fix."
-    state: not_run
+    state: passed
+    evidence: '"if v.Row != "mm_nav_usd" || v.Subject != "tier" || !strings.Contains(v.Fix, `add "tier"`) {" -- internal/check/check_test.go:271'
     evidence_level: unit
   - id: R1.4
     text: "Given a row, when a gen pass merges them, then emission (exists, absent) is written in the generated half while the authored status is untouched, so the two can never disagree about the same field."

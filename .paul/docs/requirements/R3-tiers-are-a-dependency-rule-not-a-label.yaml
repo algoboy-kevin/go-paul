@@ -11,15 +11,18 @@ blocked: false
 criteria:
   - id: R3.1
     text: "Given a tier-0 row whose name contains a word from core_forbidden_words, when check runs, then it fails naming the word."
-    state: not_run
+    state: passed
+    evidence: '"want: []wantFinding{{CodeTierWord, "mm_gms_pick_bps", "gms"}}," -- internal/check/check_test.go:283'
     evidence_level: unit
   - id: R3.2
     text: "Given a tier-0 row whose Go package imports the package that declares tier-2 rows, when check runs, then it fails naming both rows and the import."
-    state: not_run
+    state: passed
+    evidence: '"want: []wantFinding{{CodeTierImport, "mm_nav_usd", "github.com/acme/svc/internal/strategy/gms"}}," -- internal/check/check_test.go:324'
     evidence_level: unit
   - id: R3.3
     text: "Given an event row carrying strategy vocabulary, when check runs against the event store, then it is required to be tier 2, because the core-versus-strategy boundary runs inside the store and not only across it."
-    state: not_run
+    state: passed
+    evidence: '"want: []wantFinding{{CodeEventTier, "fill_gms_shadow", "gms"}}," -- internal/check/check_test.go:292'
     evidence_level: unit
 body: |
   ## Statement

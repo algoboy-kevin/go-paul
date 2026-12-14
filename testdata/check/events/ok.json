@@ -1,0 +1,27 @@
+{
+  "schema_version": 1,
+  "envelope": [
+    "ts_ns",
+    "mono_ns",
+    "seq",
+    "run_id",
+    "type",
+    "venue",
+    "symbol",
+    "payload"
+  ],
+  "types": {
+    "fill": {
+      "promoted_columns": [
+        {
+          "name": "fill_qty",
+          "parquet_type": "float64"
+        },
+        {
+          "name": "venue",
+          "parquet_type": "string"
+        }
+      ]
+    }
+  }
+}

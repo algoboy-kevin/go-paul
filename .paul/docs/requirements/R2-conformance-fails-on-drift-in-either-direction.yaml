@@ -11,15 +11,18 @@ blocked: false
 criteria:
   - id: R2.1
     text: "Given a new metric descriptor with no registry row, when check runs, then it fails and names the descriptor."
-    state: not_run
+    state: passed
+    evidence: '"want:        []wantFinding{{CodeDriftNoRow, "", "mm_new_total"}}," -- internal/check/check_test.go:198'
     evidence_level: unit
   - id: R2.2
     text: "Given a registry row whose series is absent from the exposition, when check runs, then it fails and names the row."
-    state: not_run
+    state: passed
+    evidence: '"want:  []wantFinding{{CodeDriftAbsent, "mm_nav_usd", "mm_nav_usd"}}," -- internal/check/check_test.go:205'
     evidence_level: unit
   - id: R2.3
     text: "Given an existing violation this change does not touch, when check runs in ratchet mode, then the gate passes and the violation is reported as grandfathered."
-    state: not_run
+    state: passed
+    evidence: '"if !report.OK() || len(report.Grandfathered()) != 1 {" -- internal/check/ratchet_test.go:144'
     evidence_level: unit
 body: |
   ## Statement

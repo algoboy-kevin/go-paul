@@ -11,15 +11,18 @@ blocked: false
 criteria:
   - id: R7.1
     text: "Given an event schema missing one required envelope field (ts_ns, mono_ns, seq, run_id, type, venue, symbol, payload), when check runs, then it fails naming the field."
-    state: not_run
+    state: passed
+    evidence: '"want:   []wantFinding{{CodeEnvelopeField, "", "mono_ns"}}," -- internal/check/check_test.go:454'
     evidence_level: unit
   - id: R7.2
     text: "Given an event type used in the schema but absent from the registry, when check runs, then it fails naming the type."
-    state: not_run
+    state: passed
+    evidence: '"want:   []wantFinding{{CodeEventType, "", "ghost"}}," -- internal/check/check_test.go:460'
     evidence_level: unit
   - id: R7.3
     text: "Given a promoted column declared for an event type, when check runs, then the column carries a Parquet type (int64, float64, string, bool), because a name alone cannot make a tape self-verifying."
-    state: not_run
+    state: passed
+    evidence: '"want:   []wantFinding{{CodeColumnType, "", "fill.fill_qty"}}," -- internal/check/check_test.go:466'
     evidence_level: unit
 body: |
   ## Statement

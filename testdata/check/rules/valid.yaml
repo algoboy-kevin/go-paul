@@ -1,0 +1,31 @@
+version: 1
+
+naming:
+  counter_suffix: _total
+  unit_suffixes: [_seconds, _usd, _ratio]
+  allow_dimensionless: true
+
+tiers:
+  levels: { 0: core, 1: portfolio, 2: strategy }
+  forbidden_dependencies: [{ from: 0, on: 2 }]
+  core_forbidden_words: [gms, gridmm, signal, pick, model, arm, block]
+
+stores:
+  allowed: [prometheus, parquet]
+
+budget:
+  max_labels_per_family: 5
+  max_series_per_family: 90
+  forbid_unbounded_labels: [cloid, oid, tid]
+
+events:
+  required_envelope: [ts_ns, mono_ns, seq, run_id, type, venue, symbol, payload]
+  require_declared_type: true
+  require_typed_promoted_columns: true
+
+status:
+  allowed: [active, idle, deprecated, proposed]
+
+ratchet:
+  mode: new_only
+  fail_on_dead_delta: true
