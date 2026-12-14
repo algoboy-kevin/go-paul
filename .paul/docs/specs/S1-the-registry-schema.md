@@ -25,8 +25,8 @@ exposition, status is a judgement about intent, and conflating them was a defect
 - `status` ∈ `active`, `idle`, `deprecated`, `proposed` — intent. `idle` is the only value that exempts an absent series
   from the R2.2 failure, and it needs a `why` line saying when the series first emits; `check` prints the idle count so
   the exemption cannot grow quietly.
-- `store` ∈ `prometheus`, `parquet` — orthogonal to `tier` (R3). The tier says who may read it; the store says where it
-  lives.
+- `store` is orthogonal to `stability`: stability says what we promise, the store says where it lives. See DOC3 for the
+  open store list, the `locator` that goes with it, and the three-valued verdict that replaces the old `emitted`.
 - `stability` ∈ `public`, `internal`, `experimental` — **what we promise a consumer**, not where the data lives and not
   who owns it. It is the only axis the seven domains in DOC2 share, which is why it is named after a promise rather than
   after a trading book, a team or a datastore.

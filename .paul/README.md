@@ -17,8 +17,8 @@ repository root or in a top-level `docs/`.
 
 | half | fields | who writes it |
 |---|---|---|
-| generated | `name`, `type`, `unit`, `labels`, `cardinality`, `producer` | `paul gen`, every run, overwritten |
-| authored | `tier`, `definition`, `consumer`, `owner`, `status` | a human, never overwritten |
+| generated | `type`, `unit`, `labels`, `series_observed`, `producer`, `producer_group`, `verdict` | `paul gen`, every run, overwritten |
+| authored | `shape`, `store`, `locator`, `stability`, `definition`, `consumer`, `owner`, `status` | a human, never overwritten |
 
 That split is what makes the artifact trustworthy: the code cannot drift from the inventory, and the judgement stays a
 reviewable diff instead of something a generator invents.

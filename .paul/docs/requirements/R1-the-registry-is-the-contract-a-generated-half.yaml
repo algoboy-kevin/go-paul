@@ -15,7 +15,7 @@ criteria:
     evidence: '"if !reflect.DeepEqual(row, want) {" -- internal/registry/merge_test.go:65'
     evidence_level: unit
   - id: R1.2
-    text: "Given authored fields (tier, definition, consumer, owner, aggregation, window) on a row, when a gen pass merges them, then those fields are unchanged."
+    text: "Given authored fields (shape, store, locator, stability, definition, consumer, owner, aggregation, window) on a row, when a gen pass merges them, then those fields are unchanged."
     state: passed
     evidence: '"if !reflect.DeepEqual(gotAuthored, wantAuthored) {" -- internal/registry/merge_test.go:121'
     evidence_level: unit
@@ -40,6 +40,6 @@ body: |
   ## Acceptance
 
   * **R1.1** - Given a registry row for a series that exists, when a gen pass merges them, then name, type, unit, labels, series_observed and producer match the source and the exposition.
-  * **R1.2** - Given authored fields (tier, definition, consumer, owner, aggregation, window) on a row, when a gen pass merges them, then those fields are unchanged.
+  * **R1.2** - Given authored fields (shape, store, locator, stability, definition, consumer, owner, aggregation, window) on a row, when a gen pass merges them, then those fields are unchanged.
   * **R1.3** - Given a row whose authored half is missing a field, when check runs, then it reports the row, the field and the fix.
   * **R1.4** - Given a row, when a gen pass merges them, then emission (exists, absent) is written in the generated half while the authored status is untouched, so the two can never disagree about the same field.
