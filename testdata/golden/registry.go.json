@@ -1,0 +1,112 @@
+{
+  "schema_version": 1,
+  "view": "complete",
+  "rows": {
+    "fill": {
+      "type": "untyped",
+      "labels": [],
+      "series_observed": 0,
+      "emitted": "absent",
+      "tier": 0,
+      "store": "parquet",
+      "definition": "one fill acknowledged by a venue, with the numbers it carried",
+      "consumer": "execution review and the tape replay",
+      "owner": "kevin",
+      "status": "active",
+      "promoted_columns": [
+        {
+          "name": "fill_qty",
+          "parquet_type": "float64"
+        },
+        {
+          "name": "venue",
+          "parquet_type": "string"
+        }
+      ]
+    },
+    "go_goroutines": {
+      "type": "gauge",
+      "labels": [],
+      "series_observed": 1,
+      "emitted": "exists",
+      "status": "proposed"
+    },
+    "mm_fills_total": {
+      "type": "counter",
+      "labels": [
+        "side",
+        "symbol"
+      ],
+      "series_observed": 3,
+      "producer": "metrics.go:26",
+      "emitted": "exists",
+      "tier": 0,
+      "store": "prometheus",
+      "definition": "count of fills acknowledged by the venue, by symbol and side",
+      "consumer": "the core execution panel",
+      "owner": "kevin",
+      "status": "active",
+      "aggregation": "cumulative",
+      "cardinality_bound": "symbols(2) * sides(2) = 4"
+    },
+    "mm_gms_shadow_picks_total": {
+      "type": "counter",
+      "labels": [
+        "model"
+      ],
+      "series_observed": 0,
+      "producer": "metrics.go:48",
+      "emitted": "absent",
+      "status": "proposed"
+    },
+    "mm_health_ratio": {
+      "type": "gauge",
+      "labels": [],
+      "series_observed": 1,
+      "producer": "metrics.go:32",
+      "emitted": "exists",
+      "tier": 1,
+      "store": "prometheus",
+      "definition": "maintenance margin health ratio at the last tick",
+      "consumer": "the portfolio risk panel",
+      "owner": "kevin",
+      "status": "active",
+      "aggregation": "instant"
+    },
+    "mm_order_latency_seconds": {
+      "type": "histogram",
+      "labels": [
+        "venue"
+      ],
+      "series_observed": 0,
+      "producer": "metrics.go:40",
+      "emitted": "absent",
+      "tier": 1,
+      "store": "prometheus",
+      "definition": "order round trip latency, venue acknowledged to fill",
+      "consumer": "the venue quality panel",
+      "owner": "kevin",
+      "status": "active",
+      "aggregation": "rolling",
+      "window": "5m",
+      "cardinality_bound": "venues(2) = 2"
+    },
+    "mm_portfolio_nav_usd": {
+      "type": "gauge",
+      "labels": [
+        "venue"
+      ],
+      "series_observed": 2,
+      "producer": "metrics.go:19",
+      "emitted": "exists",
+      "tier": 1,
+      "store": "prometheus",
+      "definition": "gross net asset value of the book at the last tick",
+      "consumer": "the portfolio dashboard",
+      "owner": "kevin",
+      "status": "active",
+      "aggregation": "instant",
+      "cardinality_bound": "venues(2) = 2"
+    }
+  }
+}

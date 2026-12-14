@@ -1,0 +1,3 @@
+# paul emits no Prometheus series of its own yet. This file is a valid, empty
+# exposition: a run against it proves what the source tree declares and nothing
+# about existence.

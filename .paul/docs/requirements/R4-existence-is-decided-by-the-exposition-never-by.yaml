@@ -11,19 +11,23 @@ blocked: false
 criteria:
   - id: R4.1
     text: "Given an exposition containing a series, when gen runs, then that series' row has status exists."
-    state: not_run
+    state: passed
+    evidence: '"if row.Emitted != EmittedExists {" -- internal/registry/merge_test.go:198'
     evidence_level: unit
   - id: R4.2
     text: "Given a descriptor declared in source whose series is absent from the exposition, when gen runs, then the row is not marked exists."
-    state: not_run
+    state: passed
+    evidence: '"if row.Emitted != EmittedAbsent {" -- internal/registry/merge_test.go:220'
     evidence_level: unit
   - id: R4.3
     text: "Given a saved exposition file and no running service, when gen runs against the file, then it produces the same rows as a live scrape."
-    state: not_run
+    state: passed
+    evidence: '"if !bytes.Equal(fromFile, fromURL) {" -- cmd/paul/gen_test.go:351'
     evidence_level: unit
   - id: R4.4
     text: "Given a metric family whose labels make it emit no series until its first observation, when the series is absent from the exposition, then the row is marked absent rather than dead, and only an authored status of idle exempts it from the R2.2 failure."
-    state: not_run
+    state: passed
+    evidence: '"if row.Status != StatusIdle {" -- internal/registry/merge_test.go:250'
     evidence_level: unit
 body: |
   ## Statement

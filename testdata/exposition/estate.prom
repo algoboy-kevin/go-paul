@@ -1,0 +1,15 @@
+# HELP mm_portfolio_nav_usd Gross net asset value at the last tick.
+# TYPE mm_portfolio_nav_usd gauge
+mm_portfolio_nav_usd{venue="binance"} 1.2042e+06
+mm_portfolio_nav_usd{venue="hyperliquid"} 8.0115e+05
+# HELP mm_fills_total Fills observed, by symbol and side.
+# TYPE mm_fills_total counter
+mm_fills_total{side="buy",symbol="BTC"} 12
+mm_fills_total{side="sell",symbol="BTC"} 9
+mm_fills_total{side="buy",symbol="ETH"} 4
+# HELP mm_health_ratio Maintenance margin health ratio.
+# TYPE mm_health_ratio gauge
+mm_health_ratio 2.41
+# HELP go_goroutines Number of goroutines that currently exist.
+# TYPE go_goroutines gauge
+go_goroutines 47

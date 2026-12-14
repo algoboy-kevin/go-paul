@@ -1,0 +1,21 @@
+# A fixture from a Python service: no Go anywhere, and a histogram and a summary
+# whose series live under _bucket, _sum and _count. The scrape extractor must
+# produce valid rows from it without a language-specific field (R5.3).
+# HELP api_requests_total Requests served, by handler.
+# TYPE api_requests_total counter
+api_requests_total{handler="/positions"} 1043
+api_requests_total{handler="/health"} 87
+# HELP api_request_seconds Request latency.
+# TYPE api_request_seconds histogram
+api_request_seconds_bucket{handler="/positions",le="0.005"} 12
+api_request_seconds_bucket{handler="/positions",le="0.01"} 40
+api_request_seconds_bucket{handler="/positions",le="+Inf"} 1043
+api_request_seconds_sum{handler="/positions"} 421.5
+api_request_seconds_count{handler="/positions"} 1043
+# HELP worker_queue_depth Jobs waiting for a worker.
+# TYPE worker_queue_depth gauge
+worker_queue_depth{queue="fills"} 0
+worker_queue_depth{queue="marks"} 3
+# HELP build_info Build metadata.
+# TYPE build_info gauge
+build_info{version="2.4.1"} 1
