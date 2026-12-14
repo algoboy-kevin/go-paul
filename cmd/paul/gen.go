@@ -29,6 +29,14 @@ type genOptions struct {
 	root         string
 	gitSHA       string
 	verdictAsOf  string
+	// envelope is --envelope: the project's fact envelope, stated. envelopeSet
+	// says whether the operator passed the flag at all, so a flag passed with no
+	// columns is refused instead of silently read as "derive one".
+	envelope    string
+	envelopeSet bool
+	// proposeEnvelope is --propose-envelope: ask gen for the project's envelope
+	// and fail when this run has no fact home to derive one from.
+	proposeEnvelope bool
 }
 
 func newGenCommand() *cobra.Command {
@@ -42,16 +50,32 @@ evidence, the authored half is preserved exactly as a human wrote it.
 A row has a row half (what the data point is) and a source half (where it
 physically lives, once per home). Generated: producer and producer_group on the
 row; type, labels, series_observed, verdict, verdict_as_of and evidence_run_id on
-each source. Authored: shape, stability, unit, definition, consumer, owner,
-status, aggregation, window, retention, sample_rate, row_estimated, and each
-source's store, locator, role, unit_scale, cardinality_bound, cardinality_note and
-why. gen never writes an authored field.
+each source, plus the row-level reading of a fact home — rows_observed,
+ev_observed and seq_gap_count — when the artefact carried a row summary. Authored:
+shape, stability, unit, definition, consumer, owner, status, aggregation, window,
+retention, sample_rate, row_estimated, a fact's schema and ev, and each source's
+store, locator, role, unit_scale, cardinality_bound, cardinality_note and why. gen
+never writes an authored field.
 
 shape is authored and never derived from where the data lives. A verdict is
 three-valued and dated: verified (an adapter looked at that store and found it),
 missing (it looked and it was not there), or declared (no adapter for that store
 ran, which only a human writes). A store nobody looked at is declared, never
 missing, because silence from an adapter nobody ran is not evidence of absence.
+
+The fact envelope is the project's own list, never paul's (S3, R10). A run that
+observes a fact home proposes one line on standard output:
+
+  gen: events.required_envelope: [schema, run_id, seq, wall_ns, mono_ns]
+
+--envelope k1,k2,... states the list instead (order preserved, a duplicate is an
+error): every fact home this run observed must declare every column, and one that
+does not is named with the columns it reports. Without --envelope gen intersects
+the columns of the fact homes it observed and proposes the result, in the order of
+the fact row whose name sorts first. --propose-envelope asks for the proposal and
+fails when this run has no fact home to derive one from; a run that sees no fact
+home says nothing about the envelope otherwise. gen never writes .paul/rules.yaml:
+the value is authored policy and the operator pastes the line.
 
 Evidence is one file per store, repeated as often as the run has one:
 
@@ -71,6 +95,9 @@ the registry commit and the evidence digest, so a tape resolves against the
 contract that produced it.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
+			// A flag the operator passed with no columns is a mistake to name, not
+			// an instruction to derive one silently.
+			opts.envelopeSet = cmd.Flags().Changed("envelope")
 			return runGen(cmd.OutOrStdout(), opts)
 		},
 	}
@@ -85,6 +112,8 @@ contract that produced it.`,
 	flags.StringVar(&opts.root, "root", ".", "source tree to read for --lang go")
 	flags.StringVar(&opts.gitSHA, "git-sha", "", "commit to stamp (default: HEAD of the repository at --root)")
 	flags.StringVar(&opts.verdictAsOf, "verdict-as-of", "", "moment the evidence was read, RFC3339 (default: the dump's own as_of where it has one, else now); every verdict this run writes carries it")
+	flags.StringVar(&opts.envelope, "envelope", "", "the project's fact envelope, stated as a comma-separated column list (order preserved): every fact home this run observed must declare every column. Empty derives a proposal from the fact homes this run observed (S3)")
+	flags.BoolVar(&opts.proposeEnvelope, "propose-envelope", false, "require an envelope proposal: fail when this run observed no fact home to derive one from, and name --envelope as the fix")
 	return cmd
 }
 
@@ -213,6 +242,15 @@ func runGen(out io.Writer, opts genOptions) error {
 		return fmt.Errorf("gen: %w", err)
 	}
 
+	// The fact envelope is the project's own list, so gen states or proposes it
+	// against the registry this run just built and never writes the rule set: the
+	// value is authored policy and the operator pastes the line (S3, R10). It runs
+	// before anything is saved, so a list a fact home cannot honour stops the run
+	// with the registry untouched.
+	if err := proposeEnvelope(out, next, readings, opts); err != nil {
+		return fmt.Errorf("gen: %w", err)
+	}
+
 	schemaPath := opts.schemaPath
 	if schemaPath == "" {
 		schemaPath = filepath.Join(filepath.Dir(opts.registryPath), "schema", "registry.schema.json")
@@ -297,6 +335,200 @@ func runGen(out io.Writer, opts genOptions) error {
 // it, and an extractor that does not read source need not.
 type dynamicNamer interface {
 	WithDynamicNames([]registry.DynamicName) extract.Extractor
+}
+
+// factHome is one fact home this run's evidence reached: the fact row, the store
+// that holds it, the coordinates it lives at, and the columns the registry
+// declares for it.
+//
+// The column list is the home's declared list, which gen proves against the dump on
+// every run: evidence.Observations refuses a declared column the store does not
+// report, so every column here is one the store carries. It is the list `check`
+// judges and the list a reader of the registry has, so it is the list an envelope
+// must be satisfied by — a proposal built from a store's extra columns would name a
+// column no fact row declares, and `paul check` would refuse the very list this
+// command printed.
+type factHome struct {
+	row     string
+	store   string
+	locator string
+	columns []string
+}
+
+// factHomes returns the fact homes this run's evidence reached, in registry order:
+// the fact rows by name, each row's sources in source order.
+//
+// A home is this run's when its store had evidence this run (S3: "each source of
+// each shape: fact row whose store this run has evidence for"). A home whose column
+// list is empty is skipped: a dump that reports no columns — a bare topic listing —
+// cannot state an envelope, and an empty set would collapse the intersection to
+// nothing while looking like an answer.
+func factHomes(r registry.Registry, readings []evidence.Reading) []factHome {
+	observed := make(map[string]bool, len(readings))
+	for _, reading := range readings {
+		observed[reading.Store] = true
+	}
+	var homes []factHome
+	for _, name := range r.Names() {
+		row := r.Rows[name]
+		if row.Shape != registry.ShapeFact {
+			continue
+		}
+		for _, source := range row.Sources {
+			if !observed[source.Store] || len(source.Columns) == 0 {
+				continue
+			}
+			columns := make([]string, 0, len(source.Columns))
+			seen := make(map[string]bool, len(source.Columns))
+			for _, column := range source.Columns {
+				if seen[column.Name] {
+					continue
+				}
+				seen[column.Name] = true
+				columns = append(columns, column.Name)
+			}
+			homes = append(homes, factHome{row: name, store: source.Store, locator: source.Locator, columns: columns})
+		}
+	}
+	return homes
+}
+
+// deriveEnvelope is the proposal: every column all of this run's fact homes carry,
+// in the order of the fact row whose name sorts first (S3, R10.2).
+//
+// A column one home does not carry is that home's promoted column, not the
+// project's envelope: an envelope is what a row of any home can be ordered, joined
+// and typed by, so the answer is an intersection and never a union.
+func deriveEnvelope(homes []factHome) []string {
+	first := homes[0]
+	count := make(map[string]int, len(first.columns))
+	for _, column := range first.columns {
+		count[column]++
+	}
+	for _, home := range homes[1:] {
+		have := make(map[string]bool, len(home.columns))
+		for _, column := range home.columns {
+			have[column] = true
+		}
+		for _, column := range first.columns {
+			if have[column] {
+				count[column]++
+			}
+		}
+	}
+	shared := make([]string, 0, len(first.columns))
+	for _, column := range first.columns {
+		if count[column] == len(homes) {
+			shared = append(shared, column)
+		}
+	}
+	return shared
+}
+
+// statedEnvelope reads --envelope: a comma-separated column list, order preserved.
+// An empty entry and a duplicate are refused by name, because both mean the
+// operator's list is not the list paul would write.
+func statedEnvelope(value string) ([]string, error) {
+	columns := make([]string, 0, 8)
+	seen := make(map[string]bool, 8)
+	for _, raw := range strings.Split(value, ",") {
+		column := strings.TrimSpace(raw)
+		if column == "" {
+			return nil, fmt.Errorf("--envelope %q has an empty column: pass a comma-separated list such as --envelope schema,run_id,seq", value)
+		}
+		if seen[column] {
+			return nil, fmt.Errorf("--envelope names the column %q twice: an envelope is a set of columns, so name each one once", column)
+		}
+		seen[column] = true
+		columns = append(columns, column)
+	}
+	return columns, nil
+}
+
+// checkStatedEnvelope refuses a listed column a fact home does not declare (R10.3).
+//
+// The message names the row, the home's store and coordinates, the missing column
+// and the columns the home really reports, because the operator has two fixes and
+// needs all four facts to choose: drop the column from --envelope, or make the
+// recorder write it.
+func checkStatedEnvelope(columns []string, homes []factHome) error {
+	for _, home := range homes {
+		have := make(map[string]bool, len(home.columns))
+		for _, column := range home.columns {
+			have[column] = true
+		}
+		for _, column := range columns {
+			if have[column] {
+				continue
+			}
+			return fmt.Errorf("--envelope names the column %q, and the %s home of the fact %q (%s) reports [%s]: a column a home does not carry cannot be in the project's envelope — drop %q from --envelope, or make the recorder write it",
+				column, home.store, home.row, orLocator(home.locator), strings.Join(home.columns, ", "), column)
+		}
+	}
+	return nil
+}
+
+// orLocator renders the coordinates of a home for a message, because a row may have
+// two homes in one store and the store name alone would name both.
+func orLocator(locator string) string {
+	if strings.TrimSpace(locator) == "" {
+		return "no locator"
+	}
+	return locator
+}
+
+// emitEnvelope prints the one line an operator pastes into .paul/rules.yaml, in
+// both modes: the list is the answer, and its shape is the rule set's own syntax.
+func emitEnvelope(out io.Writer, columns []string) {
+	fmt.Fprintf(out, "gen: events.required_envelope: [%s]\n", strings.Join(columns, ", "))
+}
+
+// proposeEnvelope states or proposes the project's fact envelope, or returns why it
+// cannot (S3, R10).
+//
+// It never writes the rule set: the envelope is authored policy, and a tool that
+// edited its own gate would be a gate nobody reviewed. A run that observed no fact
+// home says nothing about the envelope unless the operator asked for one with
+// --propose-envelope, because an estate with no fact row has no envelope to state
+// and inventing one from a series' labels would be paul imposing a shape.
+func proposeEnvelope(out io.Writer, r registry.Registry, readings []evidence.Reading, opts genOptions) error {
+	if opts.envelopeSet && opts.proposeEnvelope {
+		return errors.New("--envelope states the project's envelope and --propose-envelope asks gen to derive one: pass one of the two")
+	}
+	homes := factHomes(r, readings)
+	if opts.envelopeSet {
+		columns, err := statedEnvelope(opts.envelope)
+		if err != nil {
+			return err
+		}
+		if err := checkStatedEnvelope(columns, homes); err != nil {
+			return err
+		}
+		emitEnvelope(out, columns)
+		return nil
+	}
+	if len(homes) == 0 {
+		if !opts.proposeEnvelope {
+			return nil
+		}
+		return errors.New("there is no fact home in this run to derive the envelope from: no fact row in the registry has evidence in this run, and paul proposes an envelope only from columns it observed — pass --envelope k1,k2,... to state the project's envelope, or run the adapter for the store a fact home lives in")
+	}
+	derived := deriveEnvelope(homes)
+	if len(derived) == 0 {
+		return fmt.Errorf("the %d fact homes this run observed share no column (%s): there is no envelope paul could propose — pass --envelope k1,k2,... to state the columns every home must carry",
+			len(homes), strings.Join(homeLabels(homes), ", "))
+	}
+	emitEnvelope(out, derived)
+	return nil
+}
+
+// homeLabels names each fact home for a message: the row and the store it lives in.
+func homeLabels(homes []factHome) []string {
+	labels := make([]string, 0, len(homes))
+	for _, home := range homes {
+		labels = append(labels, home.row+" in "+home.store)
+	}
+	return labels
 }
 
 // handResolved counts the declarations whose provenance a human declared. It is

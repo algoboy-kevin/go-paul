@@ -52,8 +52,14 @@ func writeEvents(b *strings.Builder, reg registry.Registry, envelope []string) {
 func writeEnvelope(b *strings.Builder, reg registry.Registry, envelope []string) {
 	b.WriteString("\n## The envelope\n\n")
 	if len(envelope) == 0 {
-		b.WriteString("The rule set names no envelope field, which `paul check` refuses: a fact nobody\n" +
-			"can order, join or type has no envelope (R7.1).\n")
+		// The project's own list or nothing: a built-in envelope printed here would
+		// be a contract paul does not enforce, and a project that reads it would be
+		// joining tapes on columns its recorder never wrote (S3, R10).
+		b.WriteString("The rule set states no envelope: `.paul/rules.yaml` ships `events.required_envelope` as a\n" +
+			"commented example and paul imposes no envelope of its own. `paul check` refuses a\n" +
+			"registry that declares a fact while the key is unset (`event.envelope-unset`, R10.1).\n" +
+			"Take this project's list from its own fact homes with `paul gen` and write it into the\n" +
+			"rule set.\n")
 		return
 	}
 	b.WriteString("Every fact carries these columns, whichever store holds it (R7.1). The list is\n" +

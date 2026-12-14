@@ -37,6 +37,7 @@ const (
 	CodeStoreLocator        = "store.locator-missing"
 	CodeStatusUnknown       = "status.not-allowed"
 	CodeEnvelopeField       = "event.envelope-field"
+	CodeEnvelopeUnset       = "event.envelope-unset"
 	CodeColumnType          = "event.column-type"
 	CodeEvUnobserved        = "event.ev-unobserved"
 	CodeEvUndeclared        = "event.ev-undeclared"
@@ -259,6 +260,10 @@ func Run(in Input) (Report, error) {
 	c.checkAuthored()
 	c.checkDrift()
 	c.checkStability()
+	// Before the per-fact checks: an estate with a fact home and no envelope has
+	// nothing for them to compare against, and saying so once is the finding
+	// (R10.1, S3).
+	c.checkEnvelopeUnset()
 	c.checkEvents()
 	c.checkRules()
 	c.checkNaming()

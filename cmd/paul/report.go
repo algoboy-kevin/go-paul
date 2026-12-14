@@ -30,11 +30,16 @@ func newReportCommand() *cobra.Command {
 
 INVENTORY.md lists every data point that is a series or a snapshot, in one section
 per stability level — the promise the row carries, never a domain's layers — with
-the authored half (shape, unit, definition, owner, consumer, status, aggregation,
-window, sample_rate, retention) and one line per physical home (store, locator,
-role, verdict, series_observed, cardinality_bound). EVENTS.md lists every fact with
-the envelope and its typed columns, so a reader can join a tape without opening the
-code.
+the authored half the catalog acts on (shape, unit, definition, owner, consumer,
+status, aggregation, window, sample_rate, retention, row_estimated) and one line
+per physical home (store, locator, role, verdict, as of, unit_scale; and for a
+series its type, labels, series_observed and cardinality_bound, with a non-series
+home's typed columns beside it). EVENTS.md lists every fact with the envelope
+rules.events.required_envelope names — or says the rule set declares none — and
+each home's typed columns, so a reader can join a tape without opening the code.
+The generated row-level reading of a fact home (rows_observed, ev_observed,
+seq_gap_count) and a fact's declared schema and ev are the contract's own fields:
+this catalog does not restate them, and paul check is what judges them.
 
 status and verdict stay two columns: "declared and idle" (nobody has looked, and it
 has not observed yet) and "declared and dead" are different answers.

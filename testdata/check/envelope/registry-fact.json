@@ -1,0 +1,57 @@
+{
+  "schema_version": 2,
+  "view": "complete",
+  "rows": {
+    "job_runs": {
+      "producer": "svc/metrics.go:1",
+      "producer_group": "svc",
+      "shape": "fact",
+      "stability": "internal",
+      "unit": "count",
+      "definition": "one row per job run, started and finished with its counts",
+      "owner": "svc",
+      "status": "active",
+      "sample_rate": 1,
+      "sources": [
+        {
+          "store": "parquet",
+          "locator": "s3://lake/job_runs/dt=*/",
+          "role": "primary",
+          "columns": [
+            {
+              "name": "schema",
+              "type": "string"
+            },
+            {
+              "name": "run_id",
+              "type": "string"
+            },
+            {
+              "name": "seq",
+              "type": "int64"
+            },
+            {
+              "name": "wall_ns",
+              "type": "int64"
+            },
+            {
+              "name": "mono_ns",
+              "type": "int64"
+            },
+            {
+              "name": "ev",
+              "type": "string"
+            }
+          ],
+          "verdict": "declared",
+          "verdict_as_of": "2026-12-14T00:00:00Z"
+        }
+      ],
+      "schema": "svc.job_runs.v1",
+      "ev": [
+        "intent_place",
+        "result"
+      ]
+    }
+  }
+}
