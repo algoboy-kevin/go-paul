@@ -1,0 +1,77 @@
+id: R11
+title: "A declared type registry is an input and require_declared_type is enforced against it"
+statement: "When a declared type registry is supplied to paul check and rules.events.require_declared_type is true, check shall require every fact row to name a schema declared in that registry, its columns to be declared by that type, and its ev enum to equal the type's enum; without a registry the 0.1.0 notice shall stand."
+rationale: "R7.2 was waived for 0.1.0 because the registry held no event-type artifact to disagree with. That artifact exists in at least one real system: go-mm-driver's rec1 registry.go holds a closed list of TypeSpec{ID, Schema, Stem, Slots, Enum} used at write time to reject unknown values (R1: 10 ev values, R8: 4). Handing paul that file turns an unenforceable rule into a comparison."
+priority: must
+phase: "0.2.0"
+state: draft
+features: [F6]
+needs: [R7]
+blocked: false
+criteria:
+  - id: R11.1
+    text: "Given a declared type registry supplied with --type-registry and require_declared_type true, when check returns its verdict, then the not-enforced notice is absent and every fact row's schema is matched against the registry."
+    state: not_run
+    evidence_level: none
+  - id: R11.2
+    text: "Given a fact row whose schema is absent from the supplied type registry, when check returns its verdict, then it fails with event.undeclared-type naming the row and the schema."
+    state: not_run
+    evidence_level: none
+  - id: R11.3
+    text: "Given a fact row whose declared column is not among the columns its type registry entry declares, when check returns its verdict, then it fails with event.column-undeclared naming the row, the column and the type schema."
+    state: not_run
+    evidence_level: none
+  - id: R11.4
+    text: "Given a fact row whose declared ev enum differs from its type registry entry's ev enum, when check returns its verdict, then it fails with event.ev-mismatch naming both sets."
+    state: not_run
+    evidence_level: none
+  - id: R11.5
+    text: "Given a fact row with no authored schema while a type registry is supplied and require_declared_type is true, when check returns its verdict, then it fails with event.schema-missing naming the row and the fix."
+    state: not_run
+    evidence_level: none
+  - id: R11.6
+    text: "Given no --type-registry is supplied, when check returns its verdict, then the 0.1.0 notice is emitted unchanged and no type-registry finding is raised."
+    state: not_run
+    evidence_level: none
+body: |
+  ## Statement
+
+  When a declared type registry is supplied to `paul check` and
+  `rules.events.require_declared_type` is true, check requires every fact row to
+  name a declared schema, its columns to come from that type, and its `ev` enum to
+  equal the type's enum. Without a registry, 0.1.0's notice stands unchanged.
+
+  ## Origin
+
+  GitHub issue #23. `internal/check/events.go` reports a notice that
+  `require_declared_type` is not enforced in v0.1.0 because R7.2 has no artifact;
+  `go-mm-driver`'s `rec1/registry.go` is that artifact (`TypeSpec{ID, Schema, Stem,
+  Slots, Enum}`, with R1 declaring 10 ev values and R8 declaring 4).
+
+  ## Rationale
+
+  A rule a reader believes is enforced is worse than no rule. The type registry is an
+  input file the project already has; supplying it retires the notice and makes the
+  comparison real. The contract is S4; the row fields `schema` and `ev` it reads are
+  defined in S1.
+
+  ## Acceptance
+
+  * **R11.1** - Given a declared type registry supplied with --type-registry and
+    require_declared_type true, when check returns its verdict, then the
+    not-enforced notice is absent and every fact row's schema is matched against the
+    registry.
+  * **R11.2** - Given a fact row whose schema is absent from the supplied type
+    registry, when check returns its verdict, then it fails with
+    event.undeclared-type naming the row and the schema.
+  * **R11.3** - Given a fact row whose declared column is not among the columns its
+    type registry entry declares, when check returns its verdict, then it fails with
+    event.column-undeclared naming the row, the column and the type schema.
+  * **R11.4** - Given a fact row whose declared ev enum differs from its type
+    registry entry's ev enum, when check returns its verdict, then it fails with
+    event.ev-mismatch naming both sets.
+  * **R11.5** - Given a fact row with no authored schema while a type registry is
+    supplied and require_declared_type is true, when check returns its verdict, then
+    it fails with event.schema-missing naming the row and the fix.
+  * **R11.6** - Given no --type-registry is supplied, when check returns its verdict,
+    then the 0.1.0 notice is emitted unchanged and no type-registry finding is raised.

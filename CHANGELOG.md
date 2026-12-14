@@ -2,6 +2,34 @@
 
 All notable changes to `paul`. Versions are `MAJOR.MINOR.PATCH`.
 
+## 0.2.0 — events evidence and the declared type registry (unreleased)
+
+Scope: GitHub issues #22, #23 and #24, phased `0.2.0` in the product model (R10/F5/S3,
+R11/F6/S4, R12/F7/S5). Nothing in this section has landed yet.
+
+### Features (planned, not landed)
+- R12 / F7 / S5 — row-level fact evidence: the manifest evidence shape gains an optional per-object
+  `rows` block; the registry records `rows_observed`, `ev_observed`, `seq_gap_count`; a fact home is
+  `verified` only when rows were counted (issue #22).
+- R11 / F6 / S4 — `paul check --type-registry` enforces `require_declared_type` against a declared
+  type registry (schema, typed columns, closed ev enum) and retires the 0.1.0 notice when supplied
+  (issue #23).
+- R10 / F5 / S3 — `.paul/rules.yaml` ships `events.required_envelope` as a commented example;
+  `paul gen` derives the project's envelope from fact-home evidence or validates `--envelope`;
+  check refuses an unset envelope when a fact home exists (issue #24).
+
+### In scope not yet landed
+- `sample_rate` compared against observed rows: the row summary carries no sampling fraction; needs
+  an owner ruling on a producer-side field.
+- `seq_gap_count` as a failure threshold: recorded only in 0.2.0.
+
+### Known issues at cut
+- Filled at the cut from bug cards labelled `affects: v0.2.0`.
+
+### Notes
+- R8 / F4 (`paul diff`, the semantic diff) is already phased `0.2.0` and is not part of this wave;
+  the owner has not ruled whether it ships in 0.2.0 or moves to a later version.
+
 ## 0.1.1 — `paul version` tells the truth on an installed build
 
 `go install github.com/algoboy-kevin/go-paul/cmd/paul@v0.1.0` produced a binary that answered `0.0.0-dev` to

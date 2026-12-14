@@ -3,7 +3,7 @@ id: "S1"
 title: "The registry schema"
 summary: "registry schema filename is .paul/registry.json, one row per data point with a row half and a per-source half; derived from the seven contracts in DOC4"
 state: "draft"
-requirements: [R1, R4, R9]
+requirements: [R1, R4, R9, R11, R12]
 needs: []
 paths: [schema/registry.schema.json]
 blocked: false
@@ -21,7 +21,7 @@ and "where does it live" — the two questions a developer and a data engineer a
 | group | fields | written by |
 |---|---|---|
 | generated | `producer`, `producer_group` | `paul gen`, every run, overwritten |
-| authored | `shape`, `stability`, `unit`, `definition`, `consumer`, `owner`, `status`, `aggregation`, `window`, `retention`, `sample_rate`, `row_estimated` | a human, never overwritten |
+| authored | `shape`, `stability`, `unit`, `definition`, `consumer`, `owner`, `status`, `aggregation`, `window`, `retention`, `sample_rate`, `row_estimated`, `schema`, `ev` (facts only, 0.2.0) | a human, never overwritten |
 
 - `shape` ∈ `series` (a number at a time), `fact` (something that happened once), `snapshot` (a table of current rows).
   It decides the contract and is **never derived from the store** — deriving it was the defect that made an event outside
@@ -54,7 +54,7 @@ and "where does it live" — the two questions a developer and a data engineer a
 | group | fields | written by |
 |---|---|---|
 | authored | `store`, `locator`, `role`, `unit_scale`, `cardinality_bound`, `cardinality_note`, `why` | a human |
-| generated | `type`, `labels`, `series_observed`, `columns`, `verdict`, `verdict_as_of`, `evidence_run_id` | `paul gen` / the evidence adapter |
+| generated | `type`, `labels`, `series_observed`, `columns`, `verdict`, `verdict_as_of`, `evidence_run_id`, `rows_observed`, `ev_observed`, `seq_gap_count` (0.2.0) | `paul gen` / the evidence adapter |
 
 Two constraints make the rest well-defined:
 
@@ -78,6 +78,12 @@ Fields:
   Postgres source has neither. `series_observed` is the observed series count — the number that shows an exploded label.
 - `columns` is a typed list (`{name, type}`) for a `fact` or a `snapshot`, and is empty for a `series`. One field for both
   shapes: "promoted payload column" and "table column" were the same idea written twice.
+- `schema` and `ev` are the fact's declared identity, both authored and refused on a row whose shape is not `fact`
+  (0.2.0, S5): `schema` is the fact type's schema identifier (`rec1.orders.v1`) and `ev` is the closed set of values the
+  fact's `ev` column may carry. `check --type-registry` compares them against the declared type registry (S4).
+- `rows_observed`, `ev_observed` and `seq_gap_count` are the row-level reading of a fact home, generated only when the
+  evidence carried a row summary (0.2.0, S5): rows the artefact counted, rows per observed `ev` value, and the sequence
+  gaps it reported. They are absent — never zero — when the run had no row summary.
 - `cardinality_bound` is an **integer** and `cardinality_note` holds the expression for humans (`shards(4) * methods(6)`).
   No evaluator: an expression small enough to be honest is small enough to be a number, and a number can grow into an
   object later without a migration. `check` fails when `series_observed > cardinality_bound` — that comparison is why the
