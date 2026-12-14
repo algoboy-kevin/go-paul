@@ -110,6 +110,27 @@ type declaration struct {
 	unit     string
 	labels   []string
 	producer string
+	group    string
+}
+
+// producerGroup names the component that declares a data point: the declaring
+// package's directory relative to the tree that was read, or the package's own
+// name when the file sits at the root of that tree. It is what R3.2 compares to
+// notice a public promise living inside a component that also holds an
+// experiment, so it has to be the same string for every family one package
+// declares and different for another package with the same file:line shape.
+func producerGroup(root, path string, file *ast.File) string {
+	rel, err := filepath.Rel(root, filepath.Dir(path))
+	if err != nil {
+		// Two roots that share no prefix: an empty group is honest, and a
+		// guessed one would put two components in one group.
+		return ""
+	}
+	group := filepath.ToSlash(rel)
+	if group == "." || group == "" {
+		return file.Name.Name
+	}
+	return group
 }
 
 // sourceFiles lists the Go files of the tree. It skips hidden directories,
@@ -183,6 +204,7 @@ func scan(root string, files []string) ([]registry.Descriptor, error) {
 			fset:     fset,
 			consts:   constsByDir[pf.dir],
 			promPkgs: aliases,
+			group:    producerGroup(root, pf.path, pf.file),
 		}
 		s.walk(&declared)
 		unresolved = append(unresolved, s.unresolved...)
@@ -196,11 +218,12 @@ func scan(root string, files []string) ([]registry.Descriptor, error) {
 	out := make([]registry.Descriptor, 0, len(declared))
 	for _, d := range declared {
 		out = append(out, registry.Descriptor{
-			Name:     d.name,
-			Type:     d.typ,
-			Unit:     d.unit,
-			Labels:   d.labels,
-			Producer: d.producer,
+			Name:          d.name,
+			Type:          d.typ,
+			Unit:          d.unit,
+			Labels:        d.labels,
+			Producer:      d.producer,
+			ProducerGroup: d.group,
 		})
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
@@ -215,6 +238,7 @@ type scanner struct {
 	fset       *token.FileSet
 	consts     map[string]string
 	promPkgs   map[string]bool
+	group      string
 	unresolved []Unresolved
 }
 
@@ -426,6 +450,7 @@ func (s *scanner) record(declared *map[string]declaration, pos token.Pos, name, 
 		unit:     unit,
 		labels:   labels,
 		producer: s.position(pos),
+		group:    s.group,
 	}
 	previous, exists := (*declared)[full]
 	if !exists {

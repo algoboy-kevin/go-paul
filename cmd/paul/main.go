@@ -32,7 +32,7 @@ func newRootCommand() *cobra.Command {
 		Long: `paul keeps the telemetry a service emits and the contract it promises in step.
 
 The contract is a committed registry of every metric and event the service
-produces: its name, type, unit, labels, tier, definition, owner and status.
+produces: its name, type, unit, labels, stability, definition, owner and status.
 paul generates the mechanical half from the code and the exposition, and checks
 it against the authored half, so a series cannot appear, vanish or change shape
 without the registry changing with it.`,

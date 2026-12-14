@@ -106,7 +106,11 @@ func TestBothExtractorsProduceTheSameRowsExceptProvenance(t *testing.T) {
 			continue // a family only one extractor could speak about; R5 allows that
 		}
 		common++
+		// Producer and producer_group are provenance, not contract: the Go
+		// extractor can name the file and the component, a scraper cannot, and
+		// R3.2 is what reads the group.
 		goRow.Producer, scrapeRow.Producer = "", ""
+		goRow.ProducerGroup, scrapeRow.ProducerGroup = "", ""
 		if !reflect.DeepEqual(goRow, scrapeRow) {
 			t.Fatalf("%s differs between extractors:\n go: %+v\n scrape: %+v", name, goRow, scrapeRow)
 		}
@@ -115,8 +119,8 @@ func TestBothExtractorsProduceTheSameRowsExceptProvenance(t *testing.T) {
 		t.Fatalf("the two extractors share %d rows, want at least the four families the exposition shows", common)
 	}
 
-	// The producer is the one field that must differ, and only on the rows the Go
-	// extractor declared.
+	// Producer and producer_group are the fields that must differ, and only on
+	// the rows the Go extractor declared.
 	declared := 0
 	for name, row := range goRows {
 		if row.Producer != "" {
@@ -124,10 +128,22 @@ func TestBothExtractorsProduceTheSameRowsExceptProvenance(t *testing.T) {
 			if !strings.Contains(row.Producer, ":") {
 				t.Fatalf("%s producer = %q, want file:line", name, row.Producer)
 			}
+			if row.ProducerGroup == "" {
+				t.Fatalf("%s producer_group is empty, want the component that declares it: R3.2 compares it across rows", name)
+			}
 		}
 	}
 	if declared != 5 {
 		t.Fatalf("the go extractor set a producer on %d rows, want the five declarations", declared)
+	}
+
+	for name, row := range scrapeRows {
+		if !observedByScrape[name] {
+			continue // a row the authored fixture carries and this run never saw
+		}
+		if row.Producer != "" || row.ProducerGroup != "" {
+			t.Fatalf("%s carries provenance (%q / %q): a scraper cannot know which file or component declares a family", name, row.Producer, row.ProducerGroup)
+		}
 	}
 }
 

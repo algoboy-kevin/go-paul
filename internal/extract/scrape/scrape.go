@@ -48,6 +48,10 @@ func (Extractor) Extract(opts extract.Options) (extract.Result, error) {
 			// A scraper cannot know which file declared the series, and inventing
 			// a producer would be a lie the Go extractor is here to tell.
 			Producer: "",
+			// The same goes for the component: an exposition says nothing about
+			// which module, package or component declares a family, so the
+			// merge leaves producer_group empty rather than guessing one.
+			ProducerGroup: "",
 		})
 		result.Observations = append(result.Observations, registry.Observation{
 			Family: f.Name,

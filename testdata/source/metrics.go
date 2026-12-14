@@ -43,8 +43,8 @@ var (
 		Help:      "Order round trip latency.",
 	}, []string{"venue"})
 
-	// A tier-2 family that is declared, never wired, and never authored: the
-	// case gen must write as absent with status proposed rather than invent.
+	// An experimental family that is declared, never wired, and never authored:
+	// the case gen must write as absent with status proposed rather than invent.
 	shadowPicks = prometheus.NewCounterVec(prometheus.CounterOpts{
 		Namespace: namespace,
 		Subsystem: "gms",

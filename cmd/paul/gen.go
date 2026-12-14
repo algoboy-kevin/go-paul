@@ -36,10 +36,10 @@ func newGenCommand() *cobra.Command {
 exposition, the authored half is preserved exactly as a human wrote it.
 
 A row carries three groups of fields. Generated (type, unit, labels,
-series_observed, producer, emitted) is rewritten on every run. Authored (tier,
-store, definition, consumer, owner, status, aggregation, window,
-cardinality_bound) is written by a human and never overwritten. Event rows also
-carry promoted_columns, which gen preserves.
+series_observed, producer, producer_group, emitted) is rewritten on every run.
+Authored (stability, store, definition, consumer, owner, status, aggregation,
+window, cardinality_bound) is written by a human and never overwritten. Event
+rows also carry promoted_columns, which gen preserves.
 
 emitted is the exposition's verdict and nothing else: a series is exists only if
 the exposition contains it. A declared family that the exposition does not show is
