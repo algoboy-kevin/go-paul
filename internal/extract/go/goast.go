@@ -302,6 +302,7 @@ func scan(root string, files []string, dynamic []registry.DynamicName) ([]regist
 	}
 	parsed := make([]parsedFile, 0, len(files))
 	constsByDir := map[string]map[string]string{}
+	varsByDir := map[string]*literalValues{}
 
 	for _, path := range files {
 		file, err := parser.ParseFile(fset, path, nil, parser.SkipObjectResolution)
@@ -312,8 +313,22 @@ func scan(root string, files []string, dynamic []registry.DynamicName) ([]regist
 		if constsByDir[dir] == nil {
 			constsByDir[dir] = map[string]string{}
 		}
+		if varsByDir[dir] == nil {
+			varsByDir[dir] = newLiteralValues()
+		}
 		collectConsts(constsByDir[dir], file)
 		parsed = append(parsed, parsedFile{path: path, dir: dir, file: file})
+	}
+
+	// The package's literal var initialisers are read after every const in the
+	// package is known, because a slice of consts is a slice paul can read, and
+	// they are re-read for writes afterwards: a var something assigns to or
+	// appends to is not the literal it was declared as.
+	for _, pf := range parsed {
+		collectRangeVars(varsByDir[pf.dir], pf.file, constsByDir[pf.dir])
+	}
+	for _, pf := range parsed {
+		collectRangeVarWrites(varsByDir[pf.dir], pf.file)
 	}
 
 	declared := map[string]declaration{}
@@ -329,6 +344,7 @@ func scan(root string, files []string, dynamic []registry.DynamicName) ([]regist
 			file:     pf.file,
 			fset:     fset,
 			consts:   constsByDir[pf.dir],
+			vars:     varsByDir[pf.dir],
 			promPkgs: aliases,
 			group:    producerGroup(root, pf.path, pf.file),
 			dynamic:  allow,
@@ -371,13 +387,20 @@ type scanner struct {
 	file       *ast.File
 	fset       *token.FileSet
 	consts     map[string]string
+	vars       *literalValues
 	promPkgs   map[string]bool
 	group      string
 	dynamic    *allowlist
 	unresolved []Unresolved
+	// ranges are this file's loop bodies with the bindings each one gives, and
+	// scope is what they bind at the construction being read. Both are per-run
+	// state passed down the scan, never package state.
+	ranges []rangeScope
+	scope  map[string]binding
 }
 
 func (s *scanner) walk(declared *map[string]declaration) {
+	s.ranges = s.rangeScopes()
 	ast.Inspect(s.file, func(node ast.Node) bool {
 		call, ok := node.(*ast.CallExpr)
 		if !ok {
@@ -412,6 +435,7 @@ func (s *scanner) newMetric(call *ast.CallExpr, kind string, declared *map[strin
 	default:
 		return // not a metric constructor
 	}
+	s.scope = s.bindingsAt(call.Pos())
 	if len(call.Args) == 0 {
 		s.addUnresolved(call, kind+" declares no options")
 		return
@@ -449,6 +473,7 @@ func (s *scanner) newDesc(call *ast.CallExpr, declared *map[string]declaration) 
 		s.addUnresolved(call, "NewDesc needs a name, a help string and a variable-label list")
 		return
 	}
+	s.scope = s.bindingsAt(call.Pos())
 	names, hand, ok := s.names(call.Args[0], "", "", "the NewDesc name is not a static string")
 	if !ok {
 		return
@@ -475,8 +500,12 @@ func (s *scanner) newDesc(call *ast.CallExpr, declared *map[string]declaration) 
 // over a table of names builds them all at one construction, and paul does not
 // guess which iteration runs.
 func (s *scanner) names(expr ast.Expr, namespace, subsystem, detail string) (families []string, hand, ok bool) {
-	if value, resolved := s.staticString(expr); resolved {
-		return []string{qualify(value, namespace, subsystem)}, false, true
+	if values, resolved := s.expand(expr); resolved {
+		families = make([]string, 0, len(values))
+		for _, value := range values {
+			families = append(families, qualify(value, namespace, subsystem))
+		}
+		return families, false, true
 	}
 	position := s.position(expr.Pos())
 	entries, listed := s.dynamic.lookup(position)
@@ -615,6 +644,12 @@ func (s *scanner) labelList(expr ast.Expr) ([]string, bool) {
 // of them in parentheses. Anything else — fmt.Sprintf, a function call, a field
 // of a struct — is unresolvable and the caller reports it.
 func (s *scanner) staticString(expr ast.Expr) (string, bool) {
+	return staticStringOf(expr, s.consts)
+}
+
+// staticStringOf is staticString against one package's constants, so the walk over
+// a package's var initialisers can use it before a scanner exists.
+func staticStringOf(expr ast.Expr, consts map[string]string) (string, bool) {
 	switch v := expr.(type) {
 	case *ast.BasicLit:
 		if v.Kind != token.STRING {
@@ -626,19 +661,19 @@ func (s *scanner) staticString(expr ast.Expr) (string, bool) {
 		}
 		return value, true
 	case *ast.Ident:
-		value, ok := s.consts[v.Name]
+		value, ok := consts[v.Name]
 		return value, ok
 	case *ast.ParenExpr:
-		return s.staticString(v.X)
+		return staticStringOf(v.X, consts)
 	case *ast.BinaryExpr:
 		if v.Op != token.ADD {
 			return "", false
 		}
-		left, ok := s.staticString(v.X)
+		left, ok := staticStringOf(v.X, consts)
 		if !ok {
 			return "", false
 		}
-		right, ok := s.staticString(v.Y)
+		right, ok := staticStringOf(v.Y, consts)
 		if !ok {
 			return "", false
 		}
@@ -646,6 +681,341 @@ func (s *scanner) staticString(expr ast.Expr) (string, bool) {
 	default:
 		return "", false
 	}
+}
+
+// expand resolves a metric-name expression to every family it can build: a
+// literal or a package const is one, a concatenation of them is their product,
+// and an identifier a range statement bound to a literal table is one per element
+// (or per key) of that table.
+//
+// It follows exactly one level of indirection. A name built from a value paul did
+// not read — a function call, a struct field, a loop over a slice built at run
+// time — is not resolvable, and false is the honest answer rather than a guess.
+func (s *scanner) expand(expr ast.Expr) ([]string, bool) {
+	switch v := expr.(type) {
+	case *ast.BasicLit:
+		value, ok := staticStringOf(v, nil)
+		if !ok {
+			return nil, false
+		}
+		return []string{value}, true
+	case *ast.Ident:
+		// A loop variable shadows a package const of the same name, whether or
+		// not paul could read what the loop iterates over.
+		if bound, isBound := s.scope[v.Name]; isBound {
+			if !bound.read {
+				return nil, false
+			}
+			return bound.values, true
+		}
+		value, ok := s.consts[v.Name]
+		if !ok {
+			return nil, false
+		}
+		return []string{value}, true
+	case *ast.ParenExpr:
+		return s.expand(v.X)
+	case *ast.BinaryExpr:
+		if v.Op != token.ADD {
+			return nil, false
+		}
+		left, ok := s.expand(v.X)
+		if !ok {
+			return nil, false
+		}
+		right, ok := s.expand(v.Y)
+		if !ok {
+			return nil, false
+		}
+		values := make([]string, 0, len(left)*len(right))
+		for _, l := range left {
+			for _, r := range right {
+				values = append(values, l+r)
+			}
+		}
+		return values, true
+	default:
+		return nil, false
+	}
+}
+
+// binding is what one identifier means at one construction site.
+type binding struct {
+	// values are the strings the identifier can take there, one family each,
+	// when paul read the literal behind them. An empty list is a loop over an
+	// empty literal: it builds no family and is not an error.
+	values []string
+	// read is false when the identifier is a loop variable over something paul
+	// could not read — a slice built at run time, a map of computed keys, a
+	// value passed in as a parameter. The name then refuses, and it refuses even
+	// when a package const of the same name exists, because the loop variable
+	// shadows it.
+	read bool
+}
+
+// rangeScope is one `for ... := range X` body and the bindings it gives that
+// body.
+type rangeScope struct {
+	start, end token.Pos
+	binds      map[string]binding
+}
+
+// rangeScopes collects the loop bodies of the file and what each one binds, in
+// source order: an inner loop is applied after the outer one and so wins.
+func (s *scanner) rangeScopes() []rangeScope {
+	var out []rangeScope
+	ast.Inspect(s.file, func(node ast.Node) bool {
+		stmt, ok := node.(*ast.RangeStmt)
+		if !ok {
+			return true
+		}
+		if binds := s.rangeBindings(stmt); len(binds) > 0 {
+			out = append(out, rangeScope{start: stmt.Body.Pos(), end: stmt.Body.End(), binds: binds})
+		}
+		return true
+	})
+	sort.Slice(out, func(i, j int) bool { return out[i].start < out[j].start })
+	return out
+}
+
+// bindingsAt returns the range-variable bindings in force at one position, so a
+// construction inside a loop is read once per iteration the source proves.
+func (s *scanner) bindingsAt(pos token.Pos) map[string]binding {
+	var out map[string]binding
+	for _, scope := range s.ranges {
+		if pos < scope.start || pos >= scope.end {
+			continue
+		}
+		if out == nil {
+			out = map[string]binding{}
+		}
+		for name, bound := range scope.binds {
+			out[name] = bound
+		}
+	}
+	return out
+}
+
+// rangeBindings reads what one range statement iterates over and binds its
+// variables. A slice's value variable takes the literal elements, a map's key
+// variable takes the literal keys, and every other variable — a slice index, a
+// map value paul does not read, a loop over an unreadable expression — is bound as
+// unreadable so a name built from it refuses instead of resolving to something
+// else.
+func (s *scanner) rangeBindings(stmt *ast.RangeStmt) map[string]binding {
+	values, indexed, read := s.rangeValues(stmt.X)
+	binds := map[string]binding{}
+	// element is what the loop produces as a string: a slice's element or a
+	// map's key. The index of a slice and the value of a map are not names.
+	element := binding{values: values, read: read}
+	if stmt.Value != nil && stmt.Key != nil {
+		// Over a map the key variable is the name and the value variable is not;
+		// over a slice the value variable is the name and the key variable is an
+		// integer index, which is never a family name.
+		keyBound, valueBound := element, binding{}
+		if indexed {
+			keyBound, valueBound = binding{}, element
+		}
+		if key, ok := stmt.Key.(*ast.Ident); ok && key.Name != "_" {
+			binds[key.Name] = keyBound
+		}
+		if value, ok := stmt.Value.(*ast.Ident); ok && value.Name != "_" {
+			binds[value.Name] = valueBound
+		}
+		return binds
+	}
+	if stmt.Value == nil && stmt.Key != nil {
+		// `for name := range X`: a map's key is the name, a slice's index is not.
+		if key, ok := stmt.Key.(*ast.Ident); ok && key.Name != "_" {
+			if indexed {
+				binds[key.Name] = binding{}
+			} else {
+				binds[key.Name] = element
+			}
+		}
+	}
+	return binds
+}
+
+// rangeValues reads what a range statement iterates over: the literal elements of
+// a slice or array, or the literal keys of a map literal, and whether the key
+// variable is an integer index (a slice) rather than a name (a map).
+func (s *scanner) rangeValues(expr ast.Expr) (values []string, indexed, read bool) {
+	switch v := expr.(type) {
+	case *ast.CompositeLit:
+		return compositeStrings(v, s.consts)
+	case *ast.Ident:
+		if s.vars == nil || s.vars.unreadable[v.Name] {
+			return nil, false, false
+		}
+		if elements, ok := s.vars.slices[v.Name]; ok {
+			return elements, true, true
+		}
+		if keys, ok := s.vars.maps[v.Name]; ok {
+			return keys, false, true
+		}
+		return nil, false, false
+	case *ast.ParenExpr:
+		return s.rangeValues(v.X)
+	default:
+		return nil, false, false
+	}
+}
+
+// literalValues is the package-level var initialisers paul can read: a
+// `var X = []string{...}` whose every element is a static string, and a
+// `var X = map[string]string{...}` whose every key is one. A name in unreadable
+// was declared as such a literal but something in the package writes to it, so
+// today's literal is not what the process registers and a range over it refuses.
+type literalValues struct {
+	slices     map[string][]string
+	maps       map[string][]string
+	unreadable map[string]bool
+}
+
+func newLiteralValues() *literalValues {
+	return &literalValues{
+		slices:     map[string][]string{},
+		maps:       map[string][]string{},
+		unreadable: map[string]bool{},
+	}
+}
+
+// declared reports whether the package declares name as a readable literal.
+func (v *literalValues) declared(name string) bool {
+	if _, ok := v.slices[name]; ok {
+		return true
+	}
+	_, ok := v.maps[name]
+	return ok
+}
+
+// collectRangeVars records the package-level var initialisers of one file that
+// paul can read whole. A call, an append, a partly literal literal or a var
+// declared without a value is left out, and a range over it stays a refusal.
+func collectRangeVars(dst *literalValues, file *ast.File, consts map[string]string) {
+	for _, decl := range file.Decls {
+		gen, ok := decl.(*ast.GenDecl)
+		if !ok || gen.Tok != token.VAR {
+			continue
+		}
+		for _, spec := range gen.Specs {
+			value, ok := spec.(*ast.ValueSpec)
+			if !ok || len(value.Values) != len(value.Names) {
+				continue
+			}
+			for i, name := range value.Names {
+				lit, isLit := value.Values[i].(*ast.CompositeLit)
+				if !isLit {
+					continue
+				}
+				values, indexed, ok := compositeStrings(lit, consts)
+				if !ok {
+					continue
+				}
+				if indexed {
+					dst.slices[name.Name] = values
+				} else {
+					dst.maps[name.Name] = values
+				}
+			}
+		}
+	}
+}
+
+// collectRangeVarWrites marks the package-level literal vars a file assigns to or
+// appends to, wherever that happens: a slice a constructor appends names to is
+// built at run time, and reading today's literal would catalogue names the
+// process never registers. It also marks a var a function takes as a parameter,
+// because inside that function the parameter is what the loop iterates over.
+func collectRangeVarWrites(dst *literalValues, file *ast.File) {
+	// target names the package var an expression writes to, if it writes to one.
+	target := func(expr ast.Expr) string {
+		switch v := expr.(type) {
+		case *ast.Ident:
+			return v.Name
+		case *ast.IndexExpr:
+			if id, ok := v.X.(*ast.Ident); ok {
+				return id.Name
+			}
+		}
+		return ""
+	}
+	mark := func(name string) {
+		if name != "" && dst.declared(name) {
+			dst.unreadable[name] = true
+		}
+	}
+	ast.Inspect(file, func(node ast.Node) bool {
+		switch v := node.(type) {
+		case *ast.AssignStmt:
+			for _, lhs := range v.Lhs {
+				mark(target(lhs))
+			}
+		case *ast.CallExpr:
+			if id, ok := v.Fun.(*ast.Ident); !ok || id.Name != "append" {
+				return true
+			}
+			for _, arg := range v.Args {
+				mark(target(arg))
+			}
+		case *ast.FuncDecl:
+			markParams(v.Type.Params, mark)
+		case *ast.FuncLit:
+			markParams(v.Type.Params, mark)
+		}
+		return true
+	})
+}
+
+// markParams marks every parameter name a function declares, so a parameter that
+// shadows a package literal var is never mistaken for it.
+func markParams(fields *ast.FieldList, mark func(string)) {
+	if fields == nil {
+		return
+	}
+	for _, field := range fields.List {
+		for _, name := range field.Names {
+			mark(name.Name)
+		}
+	}
+}
+
+// compositeStrings reads a literal whose every element is a static string: the
+// elements of `[]string{"a", "b"}` or the keys of `map[string]string{"k": "v"}`.
+// A single element paul cannot read makes the whole literal unreadable — a name
+// list that is partly a guess is exactly the catalogue paul must not write.
+//
+// indexed is true for an element list and false for a map's key list.
+func compositeStrings(lit *ast.CompositeLit, consts map[string]string) (values []string, indexed, ok bool) {
+	isMap := false
+	for _, element := range lit.Elts {
+		if _, isKeyValue := element.(*ast.KeyValueExpr); isKeyValue {
+			isMap = true
+			break
+		}
+	}
+	values = make([]string, 0, len(lit.Elts))
+	for _, element := range lit.Elts {
+		if isMap {
+			keyValue, isKeyValue := element.(*ast.KeyValueExpr)
+			if !isKeyValue {
+				return nil, false, false
+			}
+			key, ok := staticStringOf(keyValue.Key, consts)
+			if !ok {
+				return nil, false, false
+			}
+			values = append(values, key)
+			continue
+		}
+		value, ok := staticStringOf(element, consts)
+		if !ok {
+			return nil, false, false
+		}
+		values = append(values, value)
+	}
+	return values, !isMap, true
 }
 
 // record stores one declaration under its family name, with the provenance of the

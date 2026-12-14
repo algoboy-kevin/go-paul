@@ -18,12 +18,12 @@ var requestsTotal = prometheus.NewCounter(prometheus.CounterOpts{
 	Help:      "Requests served.",
 })
 
-// helps is a table of names, so one construction builds several families: the
-// allowlist needs one entry per family at that construction, because each name is
-// one row.
+// helps is a table of names whose second key is built by a call at run time, so
+// paul cannot read the table and a human declares both families: one construction
+// builds several, and the allowlist needs one entry per family at that point.
 var helps = map[string]string{
-	"queued":  "Requests waiting.",
-	"dropped": "Requests dropped.",
+	"queued":              "Requests waiting.",
+	fmt.Sprint("dropped"): "Requests dropped.",
 }
 
 // newDescs builds one descriptor per name in the table. The expression that builds

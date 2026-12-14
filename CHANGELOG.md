@@ -2,6 +2,26 @@
 
 All notable changes to `paul`. Versions are `MAJOR.MINOR.PATCH`.
 
+## Unreleased (0.1.0) — names built from literal tables
+
+`paul gen` now follows one level of static indirection: a name a loop builds from a package-level table of string
+literals is read — one family per element — instead of stopping the run.
+
+- `for _, n := range Names`, `for name := range map[string]string{...}` and `"pfx_" + n` over such a table resolve when
+  the table is a package-level `var` whose every element (or key) is a static string: a literal or a package const. The
+  table may live in another file of the same package. Each row's `producer` is still the construction site, `file:line`.
+- The table is followed only where the facts are in the file. A slice built by a call, holding one element paul cannot
+  read, assigned to or appended to anywhere in the package, or shadowed by a parameter of the same name keeps failing
+  with `file:line`: in each of those today's literal is not what the process registers.
+- A family is a name, not an iteration: a table holding the same name twice builds one row.
+- `testdata/ranged/` is the fixture (table element, literal prefix, map keys, cross-file table, duplicate element) and
+  `testdata/ranged-dynamic/` holds the four refusal shapes. `testdata/dynamic/`'s table now carries one computed key, so
+  the allowlist fixture stays a name paul cannot read.
+- Measured on `go-mm-driver` at `a77dd1c`: 89 families resolved where six declarations used to refuse the whole run
+  (67 in `signals/`, 22 in `metrics/operations.go`). The declaration over runtime strategy profiles
+  (`metrics/strategy.go:106`) is still refused, and the 35 variable-held label lists in `metrics/collector.go` are a
+  separate gap.
+
 ## Unreleased (0.1.0) — dynamic names: an authored allowlist
 
 `paul gen` can now catalogue a real codebase whose metric names are assembled at run time. A name paul cannot read is

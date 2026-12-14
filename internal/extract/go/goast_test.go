@@ -440,3 +440,162 @@ func write(t *testing.T, path, body string) {
 		t.Fatalf("write %s: %v", path, err)
 	}
 }
+
+// rangedDescriptors extracts testdata/ranged, whose loops build their names from
+// package-level literal tables. Every test below asserts the whole set as well as
+// its own families, so a table that resolves too much fails as loudly as one that
+// resolves too little.
+func rangedDescriptors(t *testing.T) map[string]registry.Descriptor {
+	t.Helper()
+	fixture := filepath.Join(repoRoot(t), "testdata", "ranged")
+	// The lines these tests point at must still be the ones the fixture intends:
+	// a producer is a claim about a line, so the fixture's shape is part of the
+	// test, not a detail of it.
+	mustLine(t, filepath.Join(fixture, "names.go"), 9, `var Names = []string{"cross_a_total", "cross_b_total"}`)
+	mustLine(t, filepath.Join(fixture, "metrics.go"), 7, `var Table = []string{"a_total", "b_total"}`)
+	mustLine(t, filepath.Join(fixture, "metrics.go"), 17, `for _, n := range Table {`)
+	mustLine(t, filepath.Join(fixture, "metrics.go"), 21, `prometheus.NewDesc(prefix+n`)
+	mustLine(t, filepath.Join(fixture, "metrics.go"), 23, `for name := range map[string]string{"map_one"`)
+	mustLine(t, filepath.Join(fixture, "metrics.go"), 26, `for name, help := range map[string]string{"kv_one"`)
+	mustLine(t, filepath.Join(fixture, "metrics.go"), 29, `for _, n := range Names {`)
+	mustLine(t, filepath.Join(fixture, "metrics.go"), 32, `for _, n := range twice {`)
+
+	result, err := goext.New().Extract(extractOptions(fixture, nil))
+	if err != nil {
+		t.Fatalf("Extract() error = %v, want nil: every table in this fixture is a literal", err)
+	}
+	got := map[string]registry.Descriptor{}
+	for _, d := range result.Descriptors {
+		got[d.Name] = d
+	}
+	if len(result.Descriptors) != len(got) {
+		t.Fatalf("descriptors = %d, distinct names = %d: a family is one row however many loops build it", len(result.Descriptors), len(got))
+	}
+	// two table elements, two prefixed ones, two map keys, two key:value keys, two
+	// from another file, and one duplicate.
+	if len(got) != 11 {
+		t.Fatalf("descriptors = %v, want 11", namesOf(got))
+	}
+	return got
+}
+
+// TestExtractResolvesNamesRangedOverALiteralSlice is the case that made the
+// extractor refuse six of go-mm-driver's declarations: a loop over a
+// package-level table of literal names is one construction and one family per
+// element, each with the construction site as its producer.
+func TestExtractResolvesNamesRangedOverALiteralSlice(t *testing.T) {
+	got := rangedDescriptors(t)
+	for _, name := range []string{"a_total", "b_total"} {
+		d, ok := got[name]
+		if !ok {
+			t.Fatalf("descriptors = %v, want %s from the table", namesOf(got), name)
+		}
+		if d.Producer != "metrics.go:18" {
+			t.Fatalf("%s producer = %q, want metrics.go:18 (the NewDesc line)", name, d.Producer)
+		}
+	}
+	// The duplicate element is one family, not two rows: the loop is one
+	// construction and the name is the identity of a family.
+	if d, ok := got["once_total"]; !ok {
+		t.Fatalf("descriptors = %v, want once_total once", namesOf(got))
+	} else if d.Producer != "metrics.go:33" {
+		t.Fatalf("once_total producer = %q, want metrics.go:33", d.Producer)
+	}
+}
+
+// TestExtractResolvesNamesBuiltFromALiteralPrefix covers the shape go-mm-driver's
+// signals package uses: a literal prefix concatenated with a table element is the
+// same evidence as a literal name, and the family carries the prefix.
+func TestExtractResolvesNamesBuiltFromALiteralPrefix(t *testing.T) {
+	got := rangedDescriptors(t)
+	for _, name := range []string{"lit_a_total", "lit_b_total"} {
+		if _, ok := got[name]; !ok {
+			t.Fatalf("descriptors = %v, want %s from the prefix plus the table", namesOf(got), name)
+		}
+	}
+}
+
+// TestExtractResolvesNamesRangedOverALiteralMap covers a map literal: every
+// literal key is one family, whether the loop reads the key alone or the key
+// beside a value paul does not need to read.
+func TestExtractResolvesNamesRangedOverALiteralMap(t *testing.T) {
+	got := rangedDescriptors(t)
+	want := map[string]string{
+		"map_one": "metrics.go:24",
+		"map_two": "metrics.go:24",
+		"kv_one":  "metrics.go:27",
+		"kv_two":  "metrics.go:27",
+	}
+	for name, producer := range want {
+		d, ok := got[name]
+		if !ok {
+			t.Fatalf("descriptors = %v, want %s from a map literal key", namesOf(got), name)
+		}
+		if d.Producer != producer {
+			t.Fatalf("%s producer = %q, want %q", name, d.Producer, producer)
+		}
+	}
+}
+
+// TestExtractResolvesNamesRangedOverATableInAnotherFileOfThePackage mirrors the
+// const behaviour: the table is a property of the package, and the file that
+// ranges over it is not the file that declares it.
+func TestExtractResolvesNamesRangedOverATableInAnotherFileOfThePackage(t *testing.T) {
+	got := rangedDescriptors(t)
+	for _, name := range []string{"cross_a_total", "cross_b_total"} {
+		d, ok := got[name]
+		if !ok {
+			t.Fatalf("descriptors = %v, want %s from the table in names.go", namesOf(got), name)
+		}
+		if d.Producer != "metrics.go:30" {
+			t.Fatalf("%s producer = %q, want metrics.go:30 (the loop lives in metrics.go)", name, d.Producer)
+		}
+	}
+}
+
+// TestExtractRefusesNamesRangedOverTablesItCannotRead is the other half of
+// following a literal: where the facts are not in the file, the declaration is
+// still an error naming its file and line, and nothing is written. Each of these
+// four shapes is one step past a literal — a call, a computed element, an append,
+// a parameter — and each must refuse rather than guess.
+func TestExtractRefusesNamesRangedOverTablesItCannotRead(t *testing.T) {
+	fixture := filepath.Join(repoRoot(t), "testdata", "ranged-dynamic")
+	mustLine(t, filepath.Join(fixture, "metrics.go"), 11, `var built = buildNames()`)
+	mustLine(t, filepath.Join(fixture, "metrics.go"), 16, `var partly = []string{"part_a_total", buildName()}`)
+	mustLine(t, filepath.Join(fixture, "metrics.go"), 28, `appended = append(appended, "app_b_total")`)
+	mustLine(t, filepath.Join(fixture, "metrics.go"), 48, `func fromParameter(shared []string)`)
+
+	_, err := goext.New().Extract(extractOptions(fixture, nil))
+	if err == nil {
+		t.Fatal("Extract() error = nil, want a refusal for four tables paul cannot read")
+	}
+	var unresolved *goext.UnresolvedError
+	if !errors.As(err, &unresolved) {
+		t.Fatalf("Extract() error = %v, want an *UnresolvedError", err)
+	}
+	wantPositions := []string{"metrics.go:34", "metrics.go:37", "metrics.go:40", "metrics.go:51"}
+	if len(unresolved.Items) != len(wantPositions) {
+		t.Fatalf("unresolved = %+v, want exactly four items", unresolved.Items)
+	}
+	for i, want := range wantPositions {
+		if unresolved.Items[i].Position != want {
+			t.Fatalf("unresolved[%d] = %+v, want %s", i, unresolved.Items[i], want)
+		}
+		if !strings.Contains(unresolved.Items[i].Detail, "not a static string") {
+			t.Fatalf("unresolved[%d] detail = %q, want it to say the name is not static", i, unresolved.Items[i].Detail)
+		}
+	}
+	if text := err.Error(); !strings.Contains(text, "will not guess") {
+		t.Fatalf("Extract() error = %q, want the refusal to say it will not guess", text)
+	}
+}
+
+// namesOf lists the family names of a fixture run, for a failure message that says
+// what paul did build beside what the test expected.
+func namesOf(descriptors map[string]registry.Descriptor) []string {
+	names := make([]string, 0, len(descriptors))
+	for name := range descriptors {
+		names = append(names, name)
+	}
+	return names
+}
