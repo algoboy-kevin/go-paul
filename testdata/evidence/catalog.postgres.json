@@ -1,0 +1,38 @@
+{
+  "store": "postgres",
+  "as_of": "2026-12-14T00:00:00Z",
+  "tables": [
+    {
+      "schema": "public",
+      "name": "tenants",
+      "columns": [
+        {
+          "name": "id",
+          "type": "text"
+        },
+        {
+          "name": "plan",
+          "type": "text"
+        },
+        {
+          "name": "created_at",
+          "type": "int8"
+        }
+      ]
+    },
+    {
+      "schema": "public",
+      "name": "invoices",
+      "columns": [
+        {
+          "name": "id",
+          "type": "int8"
+        },
+        {
+          "name": "total_minor",
+          "type": "int8"
+        }
+      ]
+    }
+  ]
+}

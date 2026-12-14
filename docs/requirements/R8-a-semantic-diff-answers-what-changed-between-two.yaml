@@ -1,0 +1,37 @@
+id: R8
+title: "A semantic diff answers what changed between two contract revisions"
+statement: "Given two registry revisions, when diff runs, then each data point is classified as appeared, vanished, unit-changed, type-changed, stability-changed or unchanged, and a breaking change fails only when asked to."
+rationale: "The first question asked of a tape that disagrees with the documents is which data points changed and when. A textual git diff of registry.json answers it only for someone willing to read every hunk; a classification answers it for a reader, a notebook and a gate."
+priority: should
+phase: "0.2.0"
+state: draft
+features: [F4]
+needs: [R1]
+blocked: false
+criteria:
+  - id: R8.1
+    text: "Given two registry revisions, when diff runs, then every row is classified as appeared, vanished, unit-changed, type-changed, stability-changed or unchanged, and no row is unclassified."
+    state: not_run
+    evidence_level: unit
+  - id: R8.2
+    text: "Given one revision, when diff runs with no second revision, then it compares that revision against the worktree."
+    state: not_run
+    evidence_level: unit
+  - id: R8.3
+    text: "Given a removal, a type change or a unit change, when diff runs with --strict, then it fails; without --strict it reports and exits zero, because the same command has to serve a review and a gate."
+    state: not_run
+    evidence_level: unit
+body: |
+  ## Statement
+
+  Given two registry revisions, when diff runs, then each data point is classified as appeared, vanished, unit-changed, type-changed, stability-changed or unchanged, and a breaking change fails only when asked to.
+
+  ## Rationale
+
+  The first question asked of a tape that disagrees with the documents is which data points changed and when. A textual git diff of registry.json answers it only for someone willing to read every hunk; a classification answers it for a reader, a notebook and a gate.
+
+  ## Acceptance
+
+  * **R8.1** - Given two registry revisions, when diff runs, then every row is classified as appeared, vanished, unit-changed, type-changed, stability-changed or unchanged, and no row is unclassified.
+  * **R8.2** - Given one revision, when diff runs with no second revision, then it compares that revision against the worktree.
+  * **R8.3** - Given a removal, a type change or a unit change, when diff runs with --strict, then it fails; without --strict it reports and exits zero, because the same command has to serve a review and a gate.

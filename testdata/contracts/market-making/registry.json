@@ -1,0 +1,35 @@
+{
+  "schema_version": 2,
+  "view": "complete",
+  "rows": {
+    "spread_income_quote": {
+      "producer": "obs/metrics.go:8",
+      "producer_group": "obs",
+      "shape": "series",
+      "stability": "internal",
+      "unit": "usd_value",
+      "definition": "sum of captured spread in quote terms over the run",
+      "consumer": "daily review",
+      "owner": "trading",
+      "status": "active",
+      "aggregation": "cumulative",
+      "sources": [
+        {
+          "store": "prometheus",
+          "locator": "metrics: spread_income",
+          "role": "primary",
+          "cardinality_bound": 30,
+          "cardinality_note": "symbols(30) = 30",
+          "type": "counter",
+          "labels": [
+            "symbol"
+          ],
+          "series_observed": 30,
+          "verdict": "verified",
+          "verdict_as_of": "2026-12-14T00:00:00Z",
+          "evidence_run_id": "sha256:e9699ac3b6a402597c374f34cde1b42e7127d7471b9181c45c392cf41992ad49"
+        }
+      ]
+    }
+  }
+}

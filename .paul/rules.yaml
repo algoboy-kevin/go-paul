@@ -1,40 +1,90 @@
 # paul rule set - the policy half of the contract.
 # Code lives in Go; policy lives here, so strictness is tuned without a build.
+#
+# Every default below is domain-free on purpose. A rule that needs a word only one
+# project uses belongs in that project's copy of this file, not in paul
+# (see docs/supporting/DOC2-use-cases.md).
 version: 1
 
 naming:
   # A counter ends in _total; a gauge names its unit or declares itself dimensionless.
   counter_suffix: _total
-  unit_suffixes: [_seconds, _usd, _quote, _bp, _bps, _ratio, _tokens, _bytes, _count, _state, _info]
-  # kappa, beta, sharpe and friends are legitimately dimensionless: an explicit
-  # unit beats a suffix nobody can satisfy.
+  # Extend with this project's units; the defaults are the ones most projects share.
+  unit_suffixes: [_seconds, _bytes, _count, _total, _ratio, _info]
+  # A score, a share, a rate: an explicit unit beats a suffix nobody can satisfy.
+  # While this is true the unit rule does not run, and check prints a notice on every
+  # run saying so - a switch a reader believes is a rule is how a convention rots.
   allow_dimensionless: true
-  # Cut in v0.1.0: too noisy on legitimate labels such as window="5m".
+  # The naming conventions below are the shared default, inherited by every store.
+  # A store that names its own homes differently overrides only what it states:
+  #
+  #   stores:
+  #     postgres: {case: snake_case, column_case: snake_case, require_created_at: true}
+  #     parquet:  {column_case: snake_case, require_partition_key: true}
+  #     kafka:    {topic_pattern: '^[a-z][a-z0-9-]*$'}
+  #
+  # Every key in a store block must name a store in stores.allowed, a rule the store's
+  # shape cannot carry prints a notice instead of being dropped, and an empty value is
+  # refused rather than read as "off" (S2).
+  case: ""
+  required_prefix: ""
+  column_case: ""
+  require_created_at: false
+  require_partition_key: false
+  topic_pattern: ""
 
-tiers:
-  # 0 core (strategy-agnostic), 1 portfolio, 2 strategy.
-  # The store is NOT a tier: events live in parquet and still carry the
-  # core-versus-strategy boundary (R3.3).
-  levels: { 0: core, 1: portfolio, 2: strategy }
-  forbidden_dependencies: [{ from: 0, on: 2 }]
-  # Names tier 0 must never carry.
-  core_forbidden_words: [gms, gridmm, signal, pick, model, arm, block]
+stability:
+  # What we promise a consumer. NOT where the data lives, NOT which team owns it,
+  # NOT which module produces it. It is the only axis the seven unrelated domains
+  # in DOC2 share.
+  levels: [public, internal, experimental]
+  # A more-promised item must not depend on a less-promised one: if a public
+  # number is kept alive by an experiment, deleting the experiment breaks the
+  # promise.
+  forbidden_dependencies:
+    - { from: public, on: experimental }
+  # A public row may not share its producer group with an experimental row: a
+  # promise and an experiment in one module is one refactor away from a broken
+  # promise. Allowlist the group when a project genuinely must.
+  forbid_shared_producer_group: true
+  allow_shared_producer_group: []
+  # PROJECT-SUPPLIED, empty on purpose. This is where a project names the words it
+  # does not want in a public name: a subsystem, a model, a deprecated spelling.
+  # paul ships no words of its own - 'tenant' matters to a CRM and means nothing
+  # to a game; 'symbol' matters to a market maker and means nothing to a CRM.
+  forbidden_words_in_public_names: []
 
 stores:
-  allowed: [prometheus, parquet]
+  # Open list: an unknown store is a CONFIG error naming the value, not a schema
+  # error. Add a store here before using it in a row.
+  allowed: [prometheus, parquet, postgres, clickhouse, kafka, s3, bigquery, redis]
+  # Stores whose name is already the locator, so a locator may be omitted.
+  name_is_locator: [prometheus]
+  # A contract with a promise nobody can verify: check --strict fails a public
+  # row whose primary source is only declared.
+  strict_fails_declared_public: true
+
+verdict:
+  # declared is not missing: nobody looked is not the same as looked and gone.
+  allowed: [verified, declared, missing]
+  # Every verdict carries the moment it was observed; an undated verdict will be
+  # misread years later as a broken contract when the data is fine.
+  require_as_of: true
 
 budget:
   max_labels_per_family: 5
-  # 90, not 60: 30 symbols x 2 sides already consumes 60 before a venue or a
-  # reason label is added, so 60 had no headroom and would have failed on day one.
+  # check fails when a source's series_observed exceeds its own cardinality_bound.
+  enforce_bound: true
+  # Label domains multiply: 4 shards x 6 methods = 24, 1 per customer = thousands.
+  # Bounded at a number a human can reason about.
   max_series_per_family: 90
-  # Label names whose value set is unbounded: never a Prometheus label.
-  forbid_unbounded_labels: [cloid, oid, tid, req_seq, batch_seq, error]
+  # An identifier belongs in an event payload, never in a label.
+  forbid_unbounded_labels: [id, uid, uuid, request_id, trace_id, session_id, user_id, tenant_id]
 
 events:
-  # mono_ns as well as ts_ns: sub-millisecond causality needs the monotonic clock,
-  # because wall time skews and a run that steps its clock loses ordering.
-  required_envelope: [ts_ns, mono_ns, seq, run_id, type, venue, symbol, payload]
+  # What every domain needs to order and join a fact, and nothing else. A venue, a
+  # tenant or a device is a project's promoted column, not an envelope field.
+  required_envelope: [ts_ns, mono_ns, seq, run_id, type, payload]
   require_declared_type: true
   # A promoted column carries a type, not just a name (R7.3).
   require_typed_promoted_columns: true

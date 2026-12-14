@@ -1,0 +1,40 @@
+id: R3
+title: "Stability is a dependency rule, not a label"
+statement: "Given a registry, when check runs, then a public row carrying a word the project forbids fails, and a public row sharing a producer group with an experimental row fails, because the promise is only as strong as what keeps it alive."
+rationale: "Every domain in DOC2 distinguishes what it promises a consumer from what it uses to operate and from what it is still deciding. That axis is stability, and it is worth enforcing only if a promise cannot quietly rest on something less promised."
+priority: must
+phase: "0.1.0"
+state: draft
+features: [F2]
+needs: [R1]
+blocked: false
+criteria:
+  - id: R3.1
+    text: "Given a public row whose name contains a word this project listed in forbidden_words_in_public_names, when check runs, then it fails naming the word and the row, so the project's own vocabulary is enforced without paul shipping any word of its own."
+    state: passed
+    evidence: '"want:  "stability.forbidden-word  row orders_total  subject orders"," -- cmd/paul/check_test.go:284'
+    evidence_level: integration
+  - id: R3.2
+    text: "Given a public row and an experimental row declared by the same producer group, when check runs, then it fails naming both rows and the group, because a promise kept in a module that also holds an experiment is one refactor away from being dropped."
+    state: passed
+    evidence: '"want: "stability.shared-producer-group  row orders_total  subject svc"," -- cmd/paul/check_test.go:293'
+    evidence_level: integration
+  - id: R3.3
+    text: "Given an event row, when check runs, then stability applies to it exactly as to a series: the axis describes the promise, not the store, and the same forbidden dependency rule binds both."
+    state: passed
+    evidence: '"want: "stability.shared-producer-group  row job_runs  subject svc"," -- cmd/paul/check_test.go:305'
+    evidence_level: integration
+body: |
+  ## Statement
+
+  Given a registry, when check runs, then a public row carrying a word the project forbids fails, and a public row sharing a producer group with an experimental row fails, because the promise is only as strong as what keeps it alive.
+
+  ## Rationale
+
+  Every domain in DOC2 distinguishes what it promises a consumer from what it uses to operate and from what it is still deciding. That axis is stability, and it is worth enforcing only if a promise cannot quietly rest on something less promised.
+
+  ## Acceptance
+
+  * **R3.1** - Given a public row whose name contains a word this project listed in forbidden_words_in_public_names, when check runs, then it fails naming the word and the row, so the project's own vocabulary is enforced without paul shipping any word of its own.
+  * **R3.2** - Given a public row and an experimental row declared by the same producer group, when check runs, then it fails naming both rows and the group, because a promise kept in a module that also holds an experiment is one refactor away from being dropped.
+  * **R3.3** - Given an event row, when check runs, then stability applies to it exactly as to a series: the axis describes the promise, not the store, and the same forbidden dependency rule binds both.

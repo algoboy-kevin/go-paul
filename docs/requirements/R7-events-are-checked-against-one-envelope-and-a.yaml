@@ -1,0 +1,45 @@
+id: R7
+title: "Facts are checked against one envelope and a declared type, whatever store holds them"
+statement: "Given a row whose shape is fact, when check runs, then a missing required envelope column fails and an undeclared type fails, whichever store the fact lives in."
+rationale: "A fact without an ordering timestamp, a type or a payload cannot be joined or reasoned about later. The rule follows the shape, not the store: a fact in Kafka, Parquet or Postgres has the same requirements, and deriving it from the store is what made a fact outside Parquet unrepresentable."
+priority: must
+phase: "0.1.0"
+state: draft
+features: [F2]
+needs: [R1]
+blocked: false
+criteria:
+  - id: R7.1
+    text: "Given an event schema missing one required envelope field (ts_ns, mono_ns, seq, run_id, type, payload), when check runs, then it fails naming the field."
+    state: passed
+    evidence: '"want: "event.envelope-field  row job_runs  subject seq"," -- cmd/paul/check_test.go:320'
+    evidence_level: integration
+  - id: R7.2
+    text: "Given an event type used in the schema but absent from the registry, when a check pass reads them, then it fails naming the type."
+    state: waived
+    evidence: '"// The key is read so a rule file that names it loads, but v0.1.0 has no" -- internal/check/events.go:27'
+    evidence_level: unit
+  - id: R7.3
+    text: "Given a column declared for an event type, when check runs, then the column carries a Parquet type (int64, float64, string, bool), because a name alone cannot make a tape self-verifying."
+    state: passed
+    evidence: '"want: "event.column-type  row job_runs  subject payload"," -- cmd/paul/check_test.go:335'
+    evidence_level: integration
+body: |
+  ## Statement
+
+  Given an event schema, when check runs, then a payload missing a required envelope field fails and an undeclared event type fails.
+
+  ## Rationale
+
+  The event store is the second half of the two-store law. An event without a timestamp, a type or a payload cannot be joined or reasoned about later.
+
+  ## Acceptance
+
+  * **R7.1** - Given an event schema missing one required envelope field (ts_ns, mono_ns, seq, run_id, type, payload), when check runs, then it fails naming the field.
+  * **R7.2** - Given an event type used in the schema but absent from the registry, when a check pass reads them, then it fails naming the type.
+  * **R7.3** - Given a column declared for an event type, when check runs, then the column carries a Parquet type (int64, float64, string, bool), because a name alone cannot make a tape self-verifying.
+  ## Waived
+
+  **R7.2** is waived for 0.1.0: there is no event-type registry to disagree with, because S1 defines a `fact` row as its
+  own declared type. `check` prints a notice naming the gap on every run, and the criterion's evidence cites the line that
+  prints it, so the absence is reported rather than hidden. An event-type registry is a 0.2.0 question.

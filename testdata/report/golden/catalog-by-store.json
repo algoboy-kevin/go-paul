@@ -1,0 +1,385 @@
+{
+  "inventory_version": 1,
+  "registry_schema_version": 2,
+  "view": "complete",
+  "rows": {
+    "fill": {
+      "producer": "tape/fills.go:24",
+      "producer_group": "tape",
+      "shape": "fact",
+      "stability": "public",
+      "unit": "count",
+      "definition": "one fill acknowledged by a venue, with the numbers it carried",
+      "consumer": "execution review and the tape replay",
+      "owner": "kevin",
+      "status": "active",
+      "sources": [
+        {
+          "store": "parquet",
+          "locator": "s3://lake/fills/dt=*/",
+          "role": "primary",
+          "columns": [
+            {
+              "name": "ts_ns",
+              "type": "int64"
+            },
+            {
+              "name": "mono_ns",
+              "type": "int64"
+            },
+            {
+              "name": "seq",
+              "type": "int64"
+            },
+            {
+              "name": "run_id",
+              "type": "string"
+            },
+            {
+              "name": "type",
+              "type": "string"
+            },
+            {
+              "name": "payload",
+              "type": "string"
+            },
+            {
+              "name": "fill_qty",
+              "type": "float64"
+            },
+            {
+              "name": "venue",
+              "type": "string"
+            }
+          ],
+          "verdict": "declared",
+          "verdict_as_of": "2026-12-14T00:00:00Z"
+        }
+      ]
+    },
+    "mm_fills_total": {
+      "producer": "obs/metrics.go:26",
+      "producer_group": "obs",
+      "shape": "series",
+      "stability": "public",
+      "unit": "count",
+      "definition": "count of fills acknowledged by the venue, by symbol and side",
+      "consumer": "the core execution panel",
+      "owner": "kevin",
+      "status": "active",
+      "aggregation": "cumulative",
+      "sources": [
+        {
+          "store": "prometheus",
+          "role": "primary",
+          "cardinality_bound": 4,
+          "cardinality_note": "symbols(2) * sides(2) = 4",
+          "type": "counter",
+          "labels": [
+            "side",
+            "symbol"
+          ],
+          "series_observed": 3,
+          "verdict": "verified",
+          "verdict_as_of": "2026-12-14T00:00:00Z",
+          "evidence_run_id": "sha256:3ea4b88008cef56b63796e49542eaeefb9b27c1c83d6eafe118ee1b041a51f2f"
+        },
+        {
+          "store": "s3",
+          "locator": "s3://lake/metrics/mm_fills_total/",
+          "role": "replica",
+          "verdict": "declared",
+          "verdict_as_of": "2026-12-14T00:00:00Z"
+        }
+      ]
+    },
+    "mm_gms_shadow_picks_total": {
+      "producer": "obs/metrics.go:48",
+      "producer_group": "obs",
+      "shape": "series",
+      "stability": "experimental",
+      "unit": "count",
+      "definition": "shadow picks the ranking model made, and nobody acted on",
+      "consumer": "strategy review",
+      "owner": "kevin",
+      "status": "idle",
+      "aggregation": "cumulative",
+      "sources": [
+        {
+          "store": "prometheus",
+          "role": "primary",
+          "cardinality_bound": 8,
+          "cardinality_note": "models(8) = 8",
+          "why": "first emits when a ranking model is promoted to shadow",
+          "verdict": "declared",
+          "verdict_as_of": "2026-12-14T00:00:00Z"
+        }
+      ]
+    },
+    "mm_order_latency_seconds": {
+      "producer": "obs/metrics.go:40",
+      "producer_group": "obs",
+      "shape": "series",
+      "stability": "internal",
+      "unit": "seconds",
+      "definition": "order round trip latency, venue acknowledged to fill",
+      "consumer": "the venue quality panel",
+      "owner": "kevin",
+      "status": "active",
+      "aggregation": "rolling",
+      "window": "5m",
+      "retention": "90d",
+      "sample_rate": 0.5,
+      "sources": [
+        {
+          "store": "prometheus",
+          "role": "primary",
+          "cardinality_bound": 2,
+          "cardinality_note": "venues(2) = 2",
+          "type": "histogram",
+          "labels": [
+            "venue"
+          ],
+          "series_observed": 0,
+          "verdict": "missing",
+          "verdict_as_of": "2026-12-14T00:00:00Z",
+          "evidence_run_id": "sha256:3ea4b88008cef56b63796e49542eaeefb9b27c1c83d6eafe118ee1b041a51f2f"
+        }
+      ]
+    },
+    "mm_portfolio_nav_usd": {
+      "producer": "obs/metrics.go:19",
+      "producer_group": "obs",
+      "shape": "series",
+      "stability": "internal",
+      "unit": "major_currency_units",
+      "definition": "gross net asset value of the book at the last tick",
+      "consumer": "the portfolio dashboard",
+      "owner": "kevin",
+      "status": "active",
+      "aggregation": "instant",
+      "sources": [
+        {
+          "store": "prometheus",
+          "role": "primary",
+          "cardinality_bound": 2,
+          "cardinality_note": "venues(2) = 2",
+          "type": "gauge",
+          "labels": [
+            "venue"
+          ],
+          "series_observed": 2,
+          "verdict": "verified",
+          "verdict_as_of": "2026-12-14T00:00:00Z",
+          "evidence_run_id": "sha256:3ea4b88008cef56b63796e49542eaeefb9b27c1c83d6eafe118ee1b041a51f2f"
+        },
+        {
+          "store": "parquet",
+          "locator": "s3://lake/nav/dt=*/",
+          "role": "replica",
+          "unit_scale": 100,
+          "verdict": "declared",
+          "verdict_as_of": "2026-12-14T00:00:00Z"
+        }
+      ]
+    },
+    "new_family": {
+      "status": "proposed",
+      "sources": [
+        {
+          "store": "prometheus",
+          "role": "primary",
+          "verdict": "declared",
+          "verdict_as_of": "2026-12-14T00:00:00Z"
+        }
+      ]
+    },
+    "order_events": {
+      "producer": "tape/orders.go:11",
+      "producer_group": "tape",
+      "shape": "fact",
+      "stability": "internal",
+      "unit": "count",
+      "definition": "one accepted order, as the venue acknowledged it",
+      "consumer": "the order audit",
+      "owner": "kevin",
+      "status": "active",
+      "sources": [
+        {
+          "store": "kafka",
+          "locator": "topic: order-events",
+          "role": "primary",
+          "columns": [
+            {
+              "name": "ts_ns",
+              "type": "int64"
+            },
+            {
+              "name": "mono_ns",
+              "type": "int64"
+            },
+            {
+              "name": "seq",
+              "type": "int64"
+            },
+            {
+              "name": "run_id",
+              "type": "string"
+            },
+            {
+              "name": "type",
+              "type": "string"
+            },
+            {
+              "name": "payload",
+              "type": "string"
+            },
+            {
+              "name": "side",
+              "type": "string"
+            }
+          ],
+          "verdict": "verified",
+          "verdict_as_of": "2026-12-14T00:00:00Z",
+          "evidence_run_id": "sha256:6f6a4c1e09d7b0a2f5a1c0f1e2d3c4b5a6978877665544332211ffeeddccbbaa"
+        },
+        {
+          "store": "parquet",
+          "locator": "s3://lake/orders/dt=*/",
+          "role": "replica",
+          "columns": [
+            {
+              "name": "ts_ns",
+              "type": "int64"
+            },
+            {
+              "name": "mono_ns",
+              "type": "int64"
+            },
+            {
+              "name": "seq",
+              "type": "int64"
+            },
+            {
+              "name": "run_id",
+              "type": "string"
+            },
+            {
+              "name": "type",
+              "type": "string"
+            },
+            {
+              "name": "payload",
+              "type": "string"
+            },
+            {
+              "name": "side",
+              "type": "string"
+            }
+          ],
+          "verdict": "declared",
+          "verdict_as_of": "2026-12-14T00:00:00Z"
+        }
+      ]
+    },
+    "tenants": {
+      "shape": "snapshot",
+      "stability": "internal",
+      "unit": "count",
+      "definition": "one row per tenant account",
+      "consumer": "the admin console",
+      "owner": "growth",
+      "status": "active",
+      "retention": "5y",
+      "row_estimated": 18400,
+      "sources": [
+        {
+          "store": "postgres",
+          "locator": "public.tenants",
+          "role": "primary",
+          "columns": [
+            {
+              "name": "id",
+              "type": "string"
+            },
+            {
+              "name": "plan",
+              "type": "string"
+            },
+            {
+              "name": "created_at",
+              "type": "int64"
+            }
+          ],
+          "verdict": "declared",
+          "verdict_as_of": "2026-11-30T09:00:00Z"
+        }
+      ]
+    },
+    "webhook_delivery_failures_total": {
+      "producer": "internal/webhook/metrics.go:8",
+      "producer_group": "internal/webhook",
+      "shape": "series",
+      "stability": "public",
+      "unit": "count",
+      "definition": "failed webhook deliveries in the window, per plan bucket",
+      "consumer": "the status page",
+      "owner": "integrations",
+      "status": "active",
+      "aggregation": "cumulative",
+      "sources": [
+        {
+          "store": "postgres",
+          "locator": "public.webhook_failures",
+          "role": "primary",
+          "cardinality_bound": 4,
+          "cardinality_note": "plans(4) = 4",
+          "verdict": "declared",
+          "verdict_as_of": "2026-11-30T09:00:00Z"
+        }
+      ]
+    }
+  },
+  "stores": [
+    {
+      "store": "kafka",
+      "verified": 1,
+      "declared": 0,
+      "missing": 0,
+      "covered": 1,
+      "not_covered": 0
+    },
+    {
+      "store": "parquet",
+      "verified": 0,
+      "declared": 3,
+      "missing": 0,
+      "covered": 0,
+      "not_covered": 3
+    },
+    {
+      "store": "postgres",
+      "verified": 0,
+      "declared": 2,
+      "missing": 0,
+      "covered": 1,
+      "not_covered": 1
+    },
+    {
+      "store": "prometheus",
+      "verified": 2,
+      "declared": 2,
+      "missing": 1,
+      "covered": 5,
+      "not_covered": 0
+    },
+    {
+      "store": "s3",
+      "verified": 0,
+      "declared": 1,
+      "missing": 0,
+      "covered": 0,
+      "not_covered": 1
+    }
+  ]
+}
