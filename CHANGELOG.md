@@ -2,7 +2,7 @@
 
 All notable changes to `paul`. Versions are `MAJOR.MINOR.PATCH`.
 
-## 0.2.0 — events evidence and the declared type registry (unreleased)
+## 0.2.0 — events evidence and the declared type registry
 
 Scope: GitHub issues #22, #23 and #24, phased `0.2.0` in the product model (R10/F5/S3,
 R11/F6/S4, R12/F7/S5), plus issue #28 (CLI exit codes).
