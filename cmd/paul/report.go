@@ -30,11 +30,16 @@ func newReportCommand() *cobra.Command {
 
 INVENTORY.md lists every data point that is a series or a snapshot, in one section
 per stability level — the promise the row carries, never a domain's layers — with
-the authored half (shape, unit, definition, owner, consumer, status, aggregation,
-window, sample_rate, retention) and one line per physical home (store, locator,
-role, verdict, series_observed, cardinality_bound). EVENTS.md lists every fact with
-the envelope and its typed columns, so a reader can join a tape without opening the
-code.
+the authored half the catalog acts on (shape, unit, definition, owner, consumer,
+status, aggregation, window, sample_rate, retention, row_estimated) and one line
+per physical home (store, locator, role, verdict, as of, unit_scale; and for a
+series its type, labels, series_observed and cardinality_bound, with a non-series
+home's typed columns beside it). EVENTS.md lists every fact with the envelope
+rules.events.required_envelope names — or says the rule set declares none — and
+each home's typed columns, so a reader can join a tape without opening the code.
+The generated row-level reading of a fact home (rows_observed, ev_observed,
+seq_gap_count) and a fact's declared schema and ev are the contract's own fields:
+this catalog does not restate them, and paul check is what judges them.
 
 status and verdict stay two columns: "declared and idle" (nobody has looked, and it
 has not observed yet) and "declared and dead" are different answers.
@@ -44,7 +49,7 @@ guessed into a level, and check is what fails it.
 
 Rendering is deterministic: the same registry produces byte-identical files, so a
 regenerated report is either a no-op or a reviewable diff (R6.2).`,
-		Args: cobra.NoArgs,
+		Args: noArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			return runReport(cmd.OutOrStdout(), opts)
 		},
@@ -62,9 +67,9 @@ func runReport(out io.Writer, opts reportOptions) error {
 	switch {
 	case err == nil:
 	case errors.Is(err, fs.ErrNotExist):
-		return fmt.Errorf("report: %s does not exist: run paul gen first, then author the rows it discovers", opts.registryPath)
+		return asUsageError(fmt.Errorf("report: %s does not exist: run paul gen first, then author the rows it discovers", opts.registryPath))
 	default:
-		return fmt.Errorf("report: %w", err)
+		return asUsageError(fmt.Errorf("report: %w", err))
 	}
 
 	// The envelope is a fact's join key, and the rule set owns the list (DOC3: the
@@ -73,7 +78,7 @@ func runReport(out io.Writer, opts reportOptions) error {
 	// would be a second contract that drifts the first time a project adds a field.
 	rules, err := check.LoadRules(opts.rulesPath)
 	if err != nil {
-		return fmt.Errorf("report: %w", err)
+		return asUsageError(fmt.Errorf("report: %w", err))
 	}
 
 	files := report.Render(reg, report.Options{Envelope: rules.Events.RequiredEnvelope})

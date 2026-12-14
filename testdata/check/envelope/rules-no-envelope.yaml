@@ -1,0 +1,57 @@
+# A rule set copied from paul's shipped .paul/rules.yaml: events.required_envelope is
+# a commented EXAMPLE, because the envelope is the project's own list and paul
+# imposes none (S3, R10). `paul check` refuses a registry that declares a fact while
+# the key is unset, and accepts an estate that has no fact home (R10.1).
+#
+# This fixture is testdata/check/rules/valid.yaml with that one line commented out,
+# so a case that reads it differs from the conformant estate by exactly that line.
+version: 1
+
+naming:
+  counter_suffix: _total
+  unit_suffixes: [_seconds, _bytes, _count, _total, _ratio, _info]
+  allow_dimensionless: true
+  case: ""
+  required_prefix: ""
+  column_case: ""
+  require_created_at: false
+  require_partition_key: false
+  topic_pattern: ""
+  stores: {}
+
+stability:
+  levels: [public, internal, experimental]
+  forbidden_dependencies:
+    - { from: public, on: experimental }
+  forbid_shared_producer_group: true
+  allow_shared_producer_group: []
+  forbidden_words_in_public_names: []
+
+stores:
+  allowed: [prometheus, parquet, postgres, clickhouse, kafka]
+  name_is_locator: [prometheus]
+  strict_fails_declared_public: true
+
+verdict:
+  allowed: [verified, declared, missing]
+  require_as_of: true
+
+budget:
+  max_labels_per_family: 5
+  enforce_bound: true
+  max_series_per_family: 90
+  forbid_unbounded_labels: [id, uid, request_id, session_id, user_id]
+
+events:
+  # An illustration only: the shipped file states the key commented out, so a copy
+  # of it states no envelope and check is what refuses a fact home without one.
+  #   required_envelope: [schema, run_id, seq, wall_ns, mono_ns]
+  require_declared_type: true
+  require_typed_promoted_columns: true
+
+status:
+  allowed: [active, idle, deprecated, proposed]
+
+ratchet:
+  mode: new_only
+  fail_on_dead_delta: true

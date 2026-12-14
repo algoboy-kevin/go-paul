@@ -74,6 +74,113 @@ type match struct {
 	objects []Object
 	columns []registry.Column
 	types   map[string]string
+	// rows is the home's row summary, folded from the summaries its objects
+	// carried: a dataset's count is the sum of what its files counted, never
+	// whichever file the listing happened to put first.
+	rows *registry.RowSummary
+}
+
+// addRows folds one object's row summary into the home's.
+//
+// A dataset is a set of files, so a home's row count is the sum of the counts its
+// files reported and its sequence span is the union of theirs; taking the first
+// object's summary would make rows_observed depend on the order the listing
+// happened to use. A listing where only some objects carry a summary is refused
+// instead: the sum would be the count of the files that happened to be complete,
+// written down as the home's row count, which is the difference between a reading
+// and a guess.
+func (m *match) addRows(reading Reading, object Object) error {
+	if object.Rows == nil {
+		if m.rows != nil {
+			return fmt.Errorf("%s: %s carries no rows block while %s of the same home does: a home's row summary must cover every object of the dataset, or none — otherwise rows_observed would be the count of the files that happened to carry one",
+				reading.Path, object.Key, m.objects[0].Key)
+		}
+		return nil
+	}
+	if m.rows == nil {
+		if len(m.objects) > 0 {
+			return fmt.Errorf("%s: %s carries a rows block while %s of the same home does not: a home's row summary must cover every object of the dataset, or none — otherwise rows_observed would be the count of the files that happened to carry one",
+				reading.Path, object.Key, m.objects[0].Key)
+		}
+		m.rows = &registry.RowSummary{
+			RowCount:    object.Rows.RowCount,
+			Ev:          copyCounts(object.Rows.Ev),
+			MinSeq:      copyInt(object.Rows.MinSeq),
+			MaxSeq:      copyInt(object.Rows.MaxSeq),
+			SeqGapCount: copyInt(object.Rows.SeqGapCount),
+		}
+		return nil
+	}
+	if field, same := sameOptionalFields(m.rows, object.Rows); !same {
+		return fmt.Errorf("%s: %s and %s of the same home disagree about the row summary (%s is reported by one and not the other): report the same optional members for every object, because a partly counted home cannot be counted",
+			reading.Path, m.objects[0].Key, object.Key, field)
+	}
+	m.rows.RowCount += object.Rows.RowCount
+	for value, count := range object.Rows.Ev {
+		m.rows.Ev[value] += count
+	}
+	m.rows.MinSeq = minInt(m.rows.MinSeq, object.Rows.MinSeq)
+	m.rows.MaxSeq = maxInt(m.rows.MaxSeq, object.Rows.MaxSeq)
+	*m.rows.SeqGapCount += *object.Rows.SeqGapCount
+	return nil
+}
+
+// sameOptionalFields reports which optional member two objects of one home
+// disagree about, so a partial cover is refused by name.
+func sameOptionalFields(a, b *registry.RowSummary) (string, bool) {
+	for _, member := range []struct {
+		name      string
+		have, got bool
+	}{
+		{name: "ev", have: a.Ev != nil, got: b.Ev != nil},
+		{name: "min_seq", have: a.MinSeq != nil, got: b.MinSeq != nil},
+		{name: "max_seq", have: a.MaxSeq != nil, got: b.MaxSeq != nil},
+		{name: "seq_gap_count", have: a.SeqGapCount != nil, got: b.SeqGapCount != nil},
+	} {
+		if member.have != member.got {
+			return member.name, false
+		}
+	}
+	return "", true
+}
+
+func copyCounts(counts map[string]int) map[string]int {
+	if counts == nil {
+		return nil
+	}
+	out := make(map[string]int, len(counts))
+	for value, count := range counts {
+		out[value] = count
+	}
+	return out
+}
+
+func copyInt(value *int) *int {
+	if value == nil {
+		return nil
+	}
+	copied := *value
+	return &copied
+}
+
+func minInt(a, b *int) *int {
+	if a == nil || b == nil {
+		return nil
+	}
+	if *b < *a {
+		return copyInt(b)
+	}
+	return a
+}
+
+func maxInt(a, b *int) *int {
+	if a == nil || b == nil {
+		return nil
+	}
+	if *b > *a {
+		return copyInt(b)
+	}
+	return a
 }
 
 // addColumns unions one object's columns into the row's, keeping the order the
@@ -140,6 +247,9 @@ func Observations(r registry.Registry, readings []Reading) (Result, []Miss, erro
 			if err := mergeObject(entry.objects, object, reading, entry.types); err != nil {
 				return Result{}, nil, err
 			}
+			if err := entry.addRows(reading, object); err != nil {
+				return Result{}, nil, err
+			}
 			entry.objects = append(entry.objects, object)
 			entry.addColumns(object.Columns)
 		}
@@ -165,6 +275,7 @@ func Observations(r registry.Registry, readings []Reading) (Result, []Miss, erro
 				Unit:   first.Unit,
 				Labels: first.Labels,
 				Series: first.Series,
+				Rows:   entry.rows,
 			})
 		}
 	}

@@ -1,0 +1,14 @@
+{
+  "types": [
+    {
+      "type": "R1",
+      "schema": "svc.job_runs.v1",
+      "ev": ["intent_place", "result"]
+    },
+    {
+      "type": "R1-copy",
+      "schema": "svc.job_runs.v1",
+      "ev": ["intent_place", "result"]
+    }
+  ]
+}

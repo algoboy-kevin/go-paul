@@ -25,15 +25,16 @@ var errNotConformant = errors.New("check: the estate does not conform")
 
 // checkOptions is everything one `paul check` run reads from the command line.
 type checkOptions struct {
-	lang         string
-	exposition   string
-	registryPath string
-	schemaPath   string
-	rulesPath    string
-	root         string
-	diff         string
-	json         bool
-	strict       bool
+	lang             string
+	exposition       string
+	registryPath     string
+	schemaPath       string
+	rulesPath        string
+	typeRegistryPath string
+	root             string
+	diff             string
+	json             bool
+	strict           bool
 }
 
 func newCheckCommand() *cobra.Command {
@@ -62,6 +63,14 @@ store holds it (R7). Every threshold — the label budget, the cardinality budge
 the counter suffix, the unit suffixes — comes from .paul/rules.yaml, and a rule key
 paul does not know is an error rather than a rule that silently does nothing (S2).
 
+--type-registry supplies the declared type registry the service already writes: per
+type a schema identifier, its typed columns and its closed ev enum. With it, a fact
+row must name a schema the registry declares, its columns must be declared by that
+type, and its ev enum must equal the type's; a malformed registry is an error
+naming the entry and the fix. Without the flag, require_declared_type is still
+reported as not enforced in v0.1.0, because there is no second schema to compare a
+row against (R11, S4).
+
 Naming is checked per store: naming holds a shared default and naming.stores one
 block per store that overrides it, because a family name in Prometheus, a table in
 Postgres and a topic in Kafka are not the same kind of name. A convention stated
@@ -84,7 +93,7 @@ also fails a public row whose primary home nobody has verified.
 check writes nothing, fixes nothing, and never calls a row absent from a partial
 view: an evidence-only view cannot see a data point that has not observed yet, so
 its silence proves nothing (R5.4).`,
-		Args: cobra.NoArgs,
+		Args: noArgs,
 		// The verdict is the exit code and the report is the answer, so the command
 		// prints an error itself instead of letting the tree print a second copy of
 		// "does not conform" over the report it just wrote. A run that could not
@@ -105,6 +114,7 @@ its silence proves nothing (R5.4).`,
 	flags.StringVar(&opts.registryPath, "registry", filepath.Join(".paul", "registry.json"), "registry file to check")
 	flags.StringVar(&opts.schemaPath, "schema", "", "registry JSON Schema to validate against (default: <registry directory>/schema/registry.schema.json)")
 	flags.StringVar(&opts.rulesPath, "rules", filepath.Join(".paul", "rules.yaml"), "rule set to enforce")
+	flags.StringVar(&opts.typeRegistryPath, "type-registry", "", "declared type registry that enforces rules.events.require_declared_type: per type a schema, its typed columns and its closed ev enum (S4); without it the rule stays the 0.1.0 notice")
 	flags.StringVar(&opts.root, "root", ".", "source tree to read for --lang go")
 	flags.StringVar(&opts.diff, "diff", "", "revision whose violations are grandfathered, such as origin/wave/1-v0.1.0")
 	flags.BoolVar(&opts.json, "json", false, "write the report as one JSON document")
@@ -115,23 +125,34 @@ its silence proves nothing (R5.4).`,
 func runCheck(out io.Writer, opts checkOptions) error {
 	rules, err := check.LoadRules(opts.rulesPath)
 	if err != nil {
-		return fmt.Errorf("check: %w", err)
+		return asUsageError(fmt.Errorf("check: %w", err))
+	}
+
+	// The declared type registry is an input, read before anything else so a
+	// malformed file is refused instead of producing a report nobody can trust.
+	var typeRegistry *check.TypeRegistry
+	if strings.TrimSpace(opts.typeRegistryPath) != "" {
+		types, err := check.LoadTypeRegistry(opts.typeRegistryPath)
+		if err != nil {
+			return asUsageError(fmt.Errorf("check: %w", err))
+		}
+		typeRegistry = &types
 	}
 
 	reg, err := registry.Load(opts.registryPath)
 	switch {
 	case err == nil:
 	case errors.Is(err, fs.ErrNotExist):
-		return fmt.Errorf("check: %s does not exist: run paul gen first, then author the rows it discovers", opts.registryPath)
+		return asUsageError(fmt.Errorf("check: %s does not exist: run paul gen first, then author the rows it discovers", opts.registryPath))
 	default:
-		return fmt.Errorf("check: %w", err)
+		return asUsageError(fmt.Errorf("check: %w", err))
 	}
 
 	// The exact bytes, because the schema is checked against the file as committed
 	// rather than against the struct paul decoded from it.
 	registryDoc, err := os.ReadFile(opts.registryPath)
 	if err != nil {
-		return fmt.Errorf("check: read %s: %w", opts.registryPath, err)
+		return asUsageError(fmt.Errorf("check: read %s: %w", opts.registryPath, err))
 	}
 	schemaPath := opts.schemaPath
 	if schemaPath == "" {
@@ -139,7 +160,7 @@ func runCheck(out io.Writer, opts checkOptions) error {
 	}
 	schemaDoc, err := os.ReadFile(schemaPath)
 	if err != nil {
-		return fmt.Errorf("check: read the registry schema: %w (the schema is part of the contract; copy .paul/schema/registry.schema.json next to the registry)", err)
+		return asUsageError(fmt.Errorf("check: read the registry schema: %w (the schema is part of the contract; copy .paul/schema/registry.schema.json next to the registry)", err))
 	}
 
 	registryAbs, err := filepath.Abs(opts.registryPath)
@@ -153,6 +174,7 @@ func runCheck(out io.Writer, opts checkOptions) error {
 		SchemaDoc:    schemaDoc,
 		RegistryPath: registryAbs,
 		Rules:        rules,
+		TypeRegistry: typeRegistry,
 		Root:         opts.root,
 		Strict:       opts.strict,
 		// A partial registry cannot support an absence verdict at all (R5.4).
@@ -162,11 +184,11 @@ func runCheck(out io.Writer, opts checkOptions) error {
 	if strings.TrimSpace(opts.exposition) != "" {
 		extractor, ok := extract.Lookup(opts.lang)
 		if !ok {
-			return fmt.Errorf("check: --lang %q is not an extractor: available: %s", opts.lang, strings.Join(extract.Langs(), ", "))
+			return asUsageError(fmt.Errorf("check: --lang %q is not an extractor: available: %s", opts.lang, strings.Join(extract.Langs(), ", ")))
 		}
 		expositionBytes, err := exposition.Read(opts.exposition)
 		if err != nil {
-			return fmt.Errorf("check: %w", err)
+			return asUsageError(fmt.Errorf("check: %w", err))
 		}
 		result, err := extractor.Extract(extract.Options{
 			Root:           opts.root,
@@ -193,7 +215,7 @@ func runCheck(out io.Writer, opts checkOptions) error {
 		} else {
 			base, err := check.LoadBase(opts.root, opts.diff, opts.registryPath)
 			if err != nil {
-				return fmt.Errorf("check: %w", err)
+				return asUsageError(fmt.Errorf("check: %w", err))
 			}
 			in.Base = base
 		}

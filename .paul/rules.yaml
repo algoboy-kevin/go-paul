@@ -82,9 +82,24 @@ budget:
   forbid_unbounded_labels: [id, uid, uuid, request_id, trace_id, session_id, user_id, tenant_id]
 
 events:
-  # What every domain needs to order and join a fact, and nothing else. A venue, a
-  # tenant or a device is a project's promoted column, not an envelope field.
-  required_envelope: [ts_ns, mono_ns, seq, run_id, type, payload]
+  # The fact envelope is the PROJECT's list, never paul's. A recorder's columns are
+  # a property of that recorder: a venue, a tenant or a device is a project's
+  # promoted column, and a payload blob is one recorder's idea of a payload. The
+  # line below is an ILLUSTRATION of the shape a project writes - paul imposes no
+  # envelope of its own and copying this file leaves the key unset.
+  #
+  #   required_envelope: [schema, run_id, seq, wall_ns, mono_ns]
+  #
+  # Take this project's list from the evidence of its own fact homes, then paste the
+  # line `paul gen` prints:
+  #
+  #   paul gen --evidence postgres=./information_schema.json   # derives the list
+  #   paul gen --envelope schema,run_id,seq                    # states the list
+  #
+  # An unset key is accepted here, so a repository with no fact home can keep this
+  # file as shipped. `paul check` refuses it the moment the registry holds a fact
+  # row (event.envelope-unset, R10.1): a fact nobody can order, join or type has no
+  # envelope.
   require_declared_type: true
   # A promoted column carries a type, not just a name (R7.3).
   require_typed_promoted_columns: true

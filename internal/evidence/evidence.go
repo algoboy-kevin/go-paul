@@ -49,6 +49,12 @@ type Object struct {
 	Labels  []string
 	Series  int
 	Columns []registry.Column
+
+	// Rows is the row summary the artefact reported for this object, and nil
+	// when it reported none. A manifest may count the rows of each file it
+	// lists, which is the only evidence paul has that a fact type wrote
+	// anything at all: columns prove a schema, never a row (S5).
+	Rows *registry.RowSummary
 }
 
 // Reading is one adapter's read of one artefact. Everything a run needs about
@@ -238,6 +244,17 @@ func unknownKey(key string) error {
 		key, strings.Join(stores, ", "), strings.Join(names, ", "))
 }
 
+// sortedValues returns a map's keys in a stable order, so an error about one of
+// them names the same key on every run.
+func sortedValues(m map[string]int) []string {
+	keys := make([]string, 0, len(m))
+	for key := range m {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+	return keys
+}
+
 // checkReading enforces the invariants of the adapter contract in one place.
 func checkReading(adapter Adapter, r Reading) error {
 	served := adapter.Stores()
@@ -272,6 +289,22 @@ func checkReading(adapter Adapter, r Reading) error {
 		seen[object.Key] = true
 		if object.Series < 0 {
 			return fmt.Errorf("%s: %s: %s reports %d series, want the observed count", adapter.Name(), r.Path, object.Key, object.Series)
+		}
+		if object.Rows != nil {
+			// A row summary is a count, so a negative one is a broken
+			// artefact rather than a reading: gen would write it into the
+			// registry and the verdict would rest on a number nobody took.
+			if object.Rows.RowCount < 0 {
+				return fmt.Errorf("%s: %s: %s reports %d rows, want the rows the artefact counted (0 or more)", adapter.Name(), r.Path, object.Key, object.Rows.RowCount)
+			}
+			for _, value := range sortedValues(object.Rows.Ev) {
+				if count := object.Rows.Ev[value]; count < 0 {
+					return fmt.Errorf("%s: %s: %s reports ev %q with %d rows, want the rows that carried it (0 or more)", adapter.Name(), r.Path, object.Key, value, count)
+				}
+			}
+			if object.Rows.SeqGapCount != nil && *object.Rows.SeqGapCount < 0 {
+				return fmt.Errorf("%s: %s: %s reports %d sequence gaps, want a count of 0 or more", adapter.Name(), r.Path, object.Key, *object.Rows.SeqGapCount)
+			}
 		}
 		for j, column := range object.Columns {
 			if column.Name == "" {

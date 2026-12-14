@@ -23,8 +23,13 @@ A declared type registry is an input to `paul check`, never a product of paul.
   rule is not enforced in v0.1.0 and R7.2 has no artifact, and raises no
   type-registry finding.
 - With `--type-registry`: the file is read and validated; a malformed file is a
-  config error (exit 2) naming the path, the entry and the fix. When
-  `require_declared_type` is false the rule is off and no finding is raised.
+  config error naming the path, the entry and the fix. When `require_declared_type` is
+  false the rule is off and no finding is raised.
+- Exit-code note (PD-19 review, 2026-12-14): the landed binary exits 1 for every
+  error because `cmd/paul/main.go` maps all errors to `os.Exit(1)`; the config-error
+  message is correct and the 0/1/2 split is tracked as issue #28 / card PD-21. This
+  spec's contract (and S3's) asks for exit 2 on a config error; PD-21 makes the
+  binary honour it.
 
 ### The file shape
 

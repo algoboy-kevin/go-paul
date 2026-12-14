@@ -49,16 +49,24 @@ body: ""
   source of each `shape: fact` row whose store this run has evidence for must declare
   every listed column in its observed columns. A missing column is an error naming
   the row, the home's store, the missing column, and the columns the home reports.
-- Without `--envelope`, gen derives a proposal: the intersection of observed column
-  names across this run's fact homes, in the order of the fact row whose name sorts
-  first. The derivation is a proposal, never persisted.
+- Without `--envelope`, gen derives a proposal whenever it observed a fact home: the
+  intersection of the observed fact homes' declared column names, in the order of
+  the fact row whose name sorts first. When it observed no fact home the run is
+  silent about the envelope (an estate that declares no fact has none to state).
+  The derivation is a proposal, never persisted.
+- `--propose-envelope` asks for the derivation explicitly: with no observed fact
+  home it is an error naming that there is no fact home to derive from and that
+  `--envelope k1,k2,...` states the list instead (R10.5). `--envelope` and
+  `--propose-envelope` together are refused: two answers to one question.
+- The derivation reads each observed fact home's declared column list (the
+  evidence result hands gen declared columns, not raw dump columns; gen already
+  refuses a declared column the store does not report, so a proposal can never
+  name a column check would refuse).
 - Output: one line on gen's standard output in both modes (accepted `--envelope`,
   derived):
 
       gen: events.required_envelope: [schema, run_id, seq, wall_ns, mono_ns]
 
-- No fact home in this run: an error naming that there is no fact home to derive
-  from and that `--envelope k1,k2,...` states the list instead.
 - gen never writes `.paul/rules.yaml`: the value is authored policy and the operator
   pastes the proposed line.
 

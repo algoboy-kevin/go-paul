@@ -37,7 +37,14 @@ const (
 	CodeStoreLocator        = "store.locator-missing"
 	CodeStatusUnknown       = "status.not-allowed"
 	CodeEnvelopeField       = "event.envelope-field"
+	CodeEnvelopeUnset       = "event.envelope-unset"
 	CodeColumnType          = "event.column-type"
+	CodeEvUnobserved        = "event.ev-unobserved"
+	CodeEvUndeclared        = "event.ev-undeclared"
+	CodeSchemaMissing       = "event.schema-missing"
+	CodeUndeclaredType      = "event.undeclared-type"
+	CodeColumnUndeclared    = "event.column-undeclared"
+	CodeEvMismatch          = "event.ev-mismatch"
 )
 
 // Violation is one finding, addressed the way a reader can act on it: what is
@@ -191,6 +198,13 @@ type Input struct {
 	// Rules is the policy half of the contract.
 	Rules Rules
 
+	// TypeRegistry is the declared type registry --type-registry supplied, nil
+	// when the flag was absent. With a registry supplied and
+	// rules.events.require_declared_type true, every fact row is judged against
+	// it and the 0.1.0 notice is retired (R11, S4); without one, the notice
+	// stands and no type-registry finding is raised (R11.6).
+	TypeRegistry *TypeRegistry
+
 	// Descriptors and Observations are what an extractor found this run. They are
 	// empty when Drift is false.
 	Descriptors  []registry.Descriptor
@@ -246,6 +260,10 @@ func Run(in Input) (Report, error) {
 	c.checkAuthored()
 	c.checkDrift()
 	c.checkStability()
+	// Before the per-fact checks: an estate with a fact home and no envelope has
+	// nothing for them to compare against, and saying so once is the finding
+	// (R10.1, S3).
+	c.checkEnvelopeUnset()
 	c.checkEvents()
 	c.checkRules()
 	c.checkNaming()
@@ -392,4 +410,17 @@ func plural(n int) string {
 		return ""
 	}
 	return "s"
+}
+
+// sortedKeys returns a count map's keys in ascending order. A finding is appended
+// while a map is walked, so fixing the order here keeps two runs over the same
+// registry writing the same report, and keeps a review diff of two reports a diff of
+// the facts rather than of Go's map order.
+func sortedKeys(counts map[string]int) []string {
+	keys := make([]string, 0, len(counts))
+	for key := range counts {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+	return keys
 }

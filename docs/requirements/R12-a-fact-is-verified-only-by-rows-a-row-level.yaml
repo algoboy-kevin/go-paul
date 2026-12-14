@@ -11,32 +11,39 @@ blocked: false
 criteria:
   - id: R12.1
     text: "Given a manifest evidence artefact whose object for a fact home carries a rows block with row_count, ev, min_seq, max_seq and seq_gap_count, when gen writes the registry, then the source records rows_observed, ev_observed and seq_gap_count and its verdict names the artefact run id."
-    state: not_run
-    evidence_level: none
+    state: passed
+    evidence: '"if source.EvidenceRunID != reading.RunID() {" -- internal/evidence/rows_test.go:83'
+    evidence_level: unit
   - id: R12.2
     text: "Given a fact home whose rows block reports row_count 0, when gen writes the registry, then the source verdict is missing, not verified."
-    state: not_run
-    evidence_level: none
+    state: passed
+    evidence: '"if source.Verdict != registry.VerdictMissing {" -- internal/evidence/rows_test.go:99'
+    evidence_level: unit
   - id: R12.3
     text: "Given a fact home whose rows block reports row_count greater than 0, when gen writes the registry, then the source verdict is verified and rows_observed equals the reported count."
-    state: not_run
-    evidence_level: none
+    state: passed
+    evidence: '"if source.RowsObserved == nil || *source.RowsObserved != 1000 {" -- internal/evidence/rows_test.go:65'
+    evidence_level: unit
   - id: R12.4
     text: "Given a fact row that declares ev values and an ev_observed holding none of one of them, when check returns its verdict, then it fails with event.ev-unobserved naming the row and the value."
-    state: not_run
-    evidence_level: none
+    state: passed
+    evidence: '"for _, want := range []string{`"code": "event.ev-unobserved"`, `"code": "event.ev-undeclared"`} {" -- cmd/paul/check_events_test.go:37'
+    evidence_level: integration
   - id: R12.5
     text: "Given a fact home whose ev_observed holds a value the row's declared ev enum does not list, when check returns its verdict, then it fails with event.ev-undeclared naming the row and the value."
-    state: not_run
-    evidence_level: none
+    state: passed
+    evidence: '"want := []string{"event.ev-unobserved|job_runs|result", "event.ev-undeclared|job_runs|dropped"}" -- cmd/paul/check_events_test.go:60'
+    evidence_level: integration
   - id: R12.6
     text: "Given a manifest evidence artefact whose objects carry no rows block, when gen writes the registry, then the fact home keeps the 0.1.0 columns-only behaviour and no rows_observed field is written."
-    state: not_run
-    evidence_level: none
+    state: passed
+    evidence: '"if source.RowsObserved != nil || source.EvObserved != nil || source.SeqGapCount != nil {" -- internal/evidence/rows_test.go:129'
+    evidence_level: unit
   - id: R12.7
     text: "Given a fact row that declares ev values and the registry records no row-level evidence for its homes, when check returns its verdict, then no ev finding is raised because no rows were counted."
-    state: not_run
-    evidence_level: none
+    state: passed
+    evidence: '"if strings.Contains(stdout, "event.ev-") {" -- cmd/paul/check_events_test.go:82'
+    evidence_level: integration
 body: |
   ## Statement
 
