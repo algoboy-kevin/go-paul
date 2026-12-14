@@ -49,7 +49,7 @@ guessed into a level, and check is what fails it.
 
 Rendering is deterministic: the same registry produces byte-identical files, so a
 regenerated report is either a no-op or a reviewable diff (R6.2).`,
-		Args: cobra.NoArgs,
+		Args: noArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			return runReport(cmd.OutOrStdout(), opts)
 		},
@@ -67,9 +67,9 @@ func runReport(out io.Writer, opts reportOptions) error {
 	switch {
 	case err == nil:
 	case errors.Is(err, fs.ErrNotExist):
-		return fmt.Errorf("report: %s does not exist: run paul gen first, then author the rows it discovers", opts.registryPath)
+		return asUsageError(fmt.Errorf("report: %s does not exist: run paul gen first, then author the rows it discovers", opts.registryPath))
 	default:
-		return fmt.Errorf("report: %w", err)
+		return asUsageError(fmt.Errorf("report: %w", err))
 	}
 
 	// The envelope is a fact's join key, and the rule set owns the list (DOC3: the
@@ -78,7 +78,7 @@ func runReport(out io.Writer, opts reportOptions) error {
 	// would be a second contract that drifts the first time a project adds a field.
 	rules, err := check.LoadRules(opts.rulesPath)
 	if err != nil {
-		return fmt.Errorf("report: %w", err)
+		return asUsageError(fmt.Errorf("report: %w", err))
 	}
 
 	files := report.Render(reg, report.Options{Envelope: rules.Events.RequiredEnvelope})
