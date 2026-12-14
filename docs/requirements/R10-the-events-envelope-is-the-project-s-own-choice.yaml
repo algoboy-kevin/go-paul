@@ -11,28 +11,34 @@ blocked: false
 criteria:
   - id: R10.1
     text: "Given a rule set copied from paul's shipped .paul/rules.yaml with events.required_envelope unset, when check reads an estate that has a fact home, then it fails with event.envelope-unset naming events.required_envelope, the commented example line and both fixes (write the columns your recorder writes, or ask paul gen for the list)."
-    state: not_run
-    evidence_level: none
+    state: passed
+    evidence: '"if v.Code != "event.envelope-unset" {" -- cmd/paul/check_events_envelope_test.go:56'
+    evidence_level: integration
   - id: R10.2
     text: "Given an estate whose fact homes all declare the columns schema, run_id, seq, wall_ns, mono_ns, when paul gen is given evidence and no --envelope, then its output carries the proposal line gen: events.required_envelope: [schema, run_id, seq, wall_ns, mono_ns] and no file is written with that value."
-    state: not_run
-    evidence_level: none
+    state: passed
+    evidence: '"want := "gen: events.required_envelope: [schema, run_id, seq, wall_ns, mono_ns]"" -- cmd/paul/gen_envelope_test.go:91'
+    evidence_level: integration
   - id: R10.3
     text: "Given paul gen is given --envelope k1,k2,..., when a fact home's evidence lacks one of those columns, then gen returns an error naming the row, the home, the missing column and the columns the home reports."
-    state: not_run
-    evidence_level: none
+    state: passed
+    evidence: '"for _, want := range []string{"venue", "fills", "s3", "s3://lake/fills/dt=*/", "schema, run_id, seq, wall_ns, mono_ns, size_bytes", "--envelope"} {" -- cmd/paul/gen_envelope_test.go:132'
+    evidence_level: integration
   - id: R10.4
     text: "Given paul gen is given --envelope k1,k2,... and every fact home declares them, then gen accepts the list and its output proposes events.required_envelope with exactly those columns."
-    state: not_run
-    evidence_level: none
+    state: passed
+    evidence: '"if want := "gen: events.required_envelope: [seq, schema, run_id]"; !strings.Contains(stdout, want) {" -- cmd/paul/gen_envelope_test.go:118'
+    evidence_level: integration
   - id: R10.5
     text: "Given an estate with no fact home, when paul gen is asked to derive the envelope, then it returns an error saying there is no fact home to derive from and naming --envelope as the fix, and check reports no envelope finding because no fact exists."
-    state: not_run
-    evidence_level: none
+    state: passed
+    evidence: '"for _, want := range []string{"no fact home", "--envelope", "k1,k2"} {" -- cmd/paul/gen_envelope_test.go:176'
+    evidence_level: integration
   - id: R10.6
     text: "Given a fact home missing a column of the project's declared envelope, when check reports it, then the event.envelope-field finding names the project's declared list and the missing column."
-    state: not_run
-    evidence_level: none
+    state: passed
+    evidence: '"if !strings.Contains(v.Detail, "[ts_ns, seq, wall_ns]") {" -- internal/check/events_envelope_test.go:136'
+    evidence_level: unit
 body: |
   ## Statement
 
