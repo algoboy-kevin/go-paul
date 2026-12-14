@@ -27,8 +27,8 @@ R11/F6/S4, R12/F7/S5). Nothing in this section has landed yet.
 - Filled at the cut from bug cards labelled `affects: v0.2.0`.
 
 ### Notes
-- R8 / F4 (`paul diff`, the semantic diff) is already phased `0.2.0` and is not part of this wave;
-  the owner has not ruled whether it ships in 0.2.0 or moves to a later version.
+- R8 / F4 (`paul diff`, the semantic diff) was phased `0.2.0` before this wave and is NOT part of
+  0.2.0's scope: re-phased to `0.3.0` (PM ruling 2026-12-14, owner delegated), criteria unchanged.
 
 ## 0.1.1 — `paul version` tells the truth on an installed build
 
