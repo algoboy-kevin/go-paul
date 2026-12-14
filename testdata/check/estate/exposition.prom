@@ -1,0 +1,4 @@
+# HELP orders_total Orders accepted in the window, by plan.
+# TYPE orders_total counter
+orders_total{plan="free"} 3
+orders_total{plan="paid"} 7
