@@ -1,0 +1,153 @@
+{
+  "schema_version": 2,
+  "view": "complete",
+  "rows": {
+    "fills": {
+      "shape": "fact",
+      "stability": "internal",
+      "unit": "count",
+      "definition": "one row per fill: size and time, read back as rows",
+      "consumer": "audit",
+      "owner": "trading",
+      "status": "active",
+      "sources": [
+        {
+          "store": "s3",
+          "locator": "s3://lake/fills/dt=*/",
+          "role": "primary",
+          "columns": [
+            {
+              "name": "ts_ns",
+              "type": "int64"
+            },
+            {
+              "name": "size_bytes",
+              "type": "int64"
+            }
+          ],
+          "verdict": "declared",
+          "verdict_as_of": "2026-11-30T09:00:00Z"
+        }
+      ]
+    },
+    "http_requests_total": {
+      "shape": "series",
+      "stability": "public",
+      "unit": "count",
+      "definition": "requests served, by route",
+      "consumer": "status page",
+      "owner": "platform",
+      "status": "active",
+      "aggregation": "cumulative",
+      "sources": [
+        {
+          "store": "prometheus",
+          "locator": "metrics: http_requests_total",
+          "role": "primary",
+          "cardinality_bound": 30,
+          "cardinality_note": "routes(2) at the moment this fixture was written",
+          "type": "counter",
+          "labels": [
+            "route"
+          ],
+          "series_observed": 2,
+          "verdict": "declared",
+          "verdict_as_of": "2026-11-30T09:00:00Z"
+        },
+        {
+          "store": "s3",
+          "locator": "s3://lake/http/requests/",
+          "role": "replica",
+          "verdict": "declared",
+          "verdict_as_of": "2026-11-30T09:00:00Z"
+        }
+      ]
+    },
+    "order-events": {
+      "shape": "fact",
+      "stability": "internal",
+      "unit": "count",
+      "definition": "one row per order state transition",
+      "consumer": "fulfilment",
+      "owner": "orders",
+      "status": "active",
+      "sources": [
+        {
+          "store": "kafka",
+          "locator": "topic: order-events",
+          "role": "primary",
+          "columns": [
+            {
+              "name": "ts_ns",
+              "type": "int64"
+            },
+            {
+              "name": "seq",
+              "type": "int64"
+            }
+          ],
+          "verdict": "declared",
+          "verdict_as_of": "2026-11-30T09:00:00Z"
+        }
+      ]
+    },
+    "public.tenants": {
+      "shape": "snapshot",
+      "stability": "internal",
+      "unit": "count",
+      "definition": "one row per tenant account",
+      "consumer": "admin console",
+      "owner": "growth",
+      "status": "active",
+      "row_estimated": 18400,
+      "sources": [
+        {
+          "store": "postgres",
+          "locator": "public.tenants",
+          "role": "primary",
+          "columns": [
+            {
+              "name": "id",
+              "type": "string"
+            },
+            {
+              "name": "plan",
+              "type": "string"
+            },
+            {
+              "name": "created_at",
+              "type": "int64"
+            }
+          ],
+          "verdict": "declared",
+          "verdict_as_of": "2026-11-30T09:00:00Z"
+        }
+      ]
+    },
+    "webhook_failures_total": {
+      "shape": "series",
+      "stability": "public",
+      "unit": "count",
+      "definition": "failed webhook deliveries, by plan",
+      "consumer": "status page",
+      "owner": "integrations",
+      "status": "active",
+      "aggregation": "cumulative",
+      "sources": [
+        {
+          "store": "prometheus",
+          "locator": "metrics: webhook_failures",
+          "role": "primary",
+          "cardinality_bound": 4,
+          "type": "counter",
+          "labels": [
+            "plan"
+          ],
+          "series_observed": 4,
+          "verdict": "declared",
+          "verdict_as_of": "2026-11-30T09:00:00Z"
+        }
+      ]
+    }
+  }
+}

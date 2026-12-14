@@ -1,0 +1,35 @@
+{
+  "schema_version": 2,
+  "view": "complete",
+  "rows": {
+    "fleet_online_ratio": {
+      "producer": "fleet/metrics.go:8",
+      "producer_group": "fleet",
+      "shape": "series",
+      "stability": "public",
+      "unit": "ratio",
+      "definition": "devices with a heartbeat in the last 5m / devices provisioned",
+      "consumer": "customer contract",
+      "owner": "fleet",
+      "status": "active",
+      "aggregation": "instant",
+      "sources": [
+        {
+          "store": "prometheus",
+          "locator": "metrics: fleet_online_ratio",
+          "role": "primary",
+          "cardinality_bound": 12,
+          "cardinality_note": "cohorts(12) = 12",
+          "type": "gauge",
+          "labels": [
+            "cohort"
+          ],
+          "series_observed": 6,
+          "verdict": "verified",
+          "verdict_as_of": "2026-12-14T00:00:00Z",
+          "evidence_run_id": "sha256:8e2134f350ee3943631deba6e5df83da4528aaed8b48964b412843f1bd4f5627"
+        }
+      ]
+    }
+  }
+}

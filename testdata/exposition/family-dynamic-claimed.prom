@@ -1,0 +1,6 @@
+# The evidence for the family-dynamic fixture that a deferred site cannot claim:
+# every family it shows is a parsed declaration, so a `family: dynamic` entry has
+# nothing to name and the run must refuse rather than write nothing silently.
+# HELP fdyn_latched_total Latch transitions.
+# TYPE fdyn_latched_total counter
+fdyn_latched_total 3

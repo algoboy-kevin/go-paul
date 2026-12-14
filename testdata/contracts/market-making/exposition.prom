@@ -1,0 +1,32 @@
+# HELP spread_income Captured spread in quote terms over the run.
+# TYPE spread_income counter
+spread_income{symbol="BTC"} 1
+spread_income{symbol="ETH"} 1
+spread_income{symbol="SOL"} 1
+spread_income{symbol="ARB"} 1
+spread_income{symbol="OP"} 1
+spread_income{symbol="MATIC"} 1
+spread_income{symbol="AVAX"} 1
+spread_income{symbol="DOT"} 1
+spread_income{symbol="LINK"} 1
+spread_income{symbol="UNI"} 1
+spread_income{symbol="ATOM"} 1
+spread_income{symbol="NEAR"} 1
+spread_income{symbol="APT"} 1
+spread_income{symbol="SUI"} 1
+spread_income{symbol="TIA"} 1
+spread_income{symbol="SEI"} 1
+spread_income{symbol="INJ"} 1
+spread_income{symbol="FIL"} 1
+spread_income{symbol="LDO"} 1
+spread_income{symbol="RNDR"} 1
+spread_income{symbol="AR"} 1
+spread_income{symbol="STX"} 1
+spread_income{symbol="IMX"} 1
+spread_income{symbol="GRT"} 1
+spread_income{symbol="AAVE"} 1
+spread_income{symbol="MKR"} 1
+spread_income{symbol="CRV"} 1
+spread_income{symbol="SNX"} 1
+spread_income{symbol="COMP"} 1
+spread_income{symbol="SUSHI"} 1

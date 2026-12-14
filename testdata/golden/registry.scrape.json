@@ -1,0 +1,69 @@
+{
+  "schema_version": 2,
+  "view": "partial",
+  "rows": {
+    "go_goroutines": {
+      "status": "proposed",
+      "sources": [
+        {
+          "store": "prometheus",
+          "role": "primary",
+          "type": "gauge",
+          "series_observed": 1,
+          "verdict": "verified",
+          "verdict_as_of": "2026-12-14T00:00:00Z",
+          "evidence_run_id": "sha256:3ea4b88008cef56b63796e49542eaeefb9b27c1c83d6eafe118ee1b041a51f2f"
+        }
+      ]
+    },
+    "mm_fills_total": {
+      "status": "proposed",
+      "sources": [
+        {
+          "store": "prometheus",
+          "role": "primary",
+          "type": "counter",
+          "labels": [
+            "side",
+            "symbol"
+          ],
+          "series_observed": 3,
+          "verdict": "verified",
+          "verdict_as_of": "2026-12-14T00:00:00Z",
+          "evidence_run_id": "sha256:3ea4b88008cef56b63796e49542eaeefb9b27c1c83d6eafe118ee1b041a51f2f"
+        }
+      ]
+    },
+    "mm_health_ratio": {
+      "status": "proposed",
+      "sources": [
+        {
+          "store": "prometheus",
+          "role": "primary",
+          "type": "gauge",
+          "series_observed": 1,
+          "verdict": "verified",
+          "verdict_as_of": "2026-12-14T00:00:00Z",
+          "evidence_run_id": "sha256:3ea4b88008cef56b63796e49542eaeefb9b27c1c83d6eafe118ee1b041a51f2f"
+        }
+      ]
+    },
+    "mm_portfolio_nav_usd": {
+      "status": "proposed",
+      "sources": [
+        {
+          "store": "prometheus",
+          "role": "primary",
+          "type": "gauge",
+          "labels": [
+            "venue"
+          ],
+          "series_observed": 2,
+          "verdict": "verified",
+          "verdict_as_of": "2026-12-14T00:00:00Z",
+          "evidence_run_id": "sha256:3ea4b88008cef56b63796e49542eaeefb9b27c1c83d6eafe118ee1b041a51f2f"
+        }
+      ]
+    }
+  }
+}

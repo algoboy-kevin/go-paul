@@ -1,0 +1,5 @@
+# A narrow capture: the portfolio family only, so the artefact never reaches
+# strategy.go and the deferred site there is unexercised, not stale.
+# HELP fdn_holdings Holdings, in units.
+# TYPE fdn_holdings gauge
+fdn_holdings 12

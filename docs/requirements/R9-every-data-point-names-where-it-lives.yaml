@@ -1,0 +1,58 @@
+id: R9
+title: "Every data point names where it lives, and the inventory answers what exists and where"
+statement: "Given a registry, when a reader asks what data exists and where it is stored, then every row names exactly one primary source and any number of replicas with a store and a locator, the inventory reports per store how much is verified, declared and missing, and a name a store holds is held to that store's own convention."
+rationale: "A catalog that says a data point exists but not where it lives cannot be used. The developer needs to know they are not duplicating something; the data engineer needs the coordinates to read it. One physical home is the normal case, two is common (a scrape and a lake export), and both must be expressible without duplicating the row. The same holds for a name: the catalog knows a data point by a family name in one store and a table name in another, so a convention belongs to the store that holds the name and not to the row."
+priority: must
+phase: "0.1.0"
+state: draft
+features: [F1, F3]
+needs: [R1, R4]
+blocked: false
+criteria:
+  - id: R9.1
+    text: "Given a row, when it is validated, then it has exactly one primary source and at least one store drawn from the configured list, and two primaries or an unknown store fails naming the row and the value."
+    state: passed
+    evidence: '"if !strings.Contains(err.Error(), "2 primary sources") || !strings.Contains(err.Error(), `rows["mm_x_usd"]`) {" -- internal/registry/validate_test.go:235'
+    evidence_level: unit
+  - id: R9.2
+    text: "Given a row with several sources, when it is validated, then every source shares the row's shape and a locator is present for every store except the one whose name is already the locator."
+    state: passed
+    evidence: '"{name: "postgres without a locator", store: "postgres", locator: "", want: true}," -- internal/registry/validate_test.go:296'
+    evidence_level: unit
+  - id: R9.3
+    text: "Given a registry, when inventory --by-store runs, then it reports per store how many data points are verified, declared and missing, so a reader can see which of their stores is unverified instead of assuming all of them are watched."
+    state: passed
+    evidence: '"if store.Verified != 0 || store.Declared != 2 {" -- cmd/paul/report_test.go:222'
+    evidence_level: integration
+  - id: R9.4
+    text: "Given a row whose canonical unit differs from a source's physical scale, when the source is read, then unit_scale states the multiplier, and a missing scale where the store's evidence reports different units is a finding."
+    state: passed
+    evidence: '"if got := err.Error(); !strings.Contains(got, "unit_scale") || !strings.Contains(got, "settlement_amount") {" -- internal/registry/merge_test.go:509'
+    evidence_level: unit
+  - id: R9.5
+    text: "Given a project that states a naming convention for a store, when check runs, then a source whose family, table, topic, column or partition shape breaks that store's convention fails naming the store, the row and the field, and a convention stated for one store never fires on a source in another."
+    state: passed
+    evidence: '""FAIL  naming.case  row tenants  subject Tenants"," -- cmd/paul/check_test.go:483'
+    evidence_level: integration
+  - id: R9.6
+    text: "Given a rule set, when check runs, then every configured naming rule that is switched off, or that cannot apply to a store's shape, is printed as a notice on every run, so a rule a reader believes is enforced is never a rule nobody applies."
+    state: passed
+    evidence: '""note  rules.naming.stores.prometheus.column_case is not enforced"," -- cmd/paul/check_test.go:510'
+    evidence_level: integration
+body: |
+  ## Statement
+
+  Given a registry, when a reader asks what data exists and where it is stored, then every row names exactly one primary source and any number of replicas with a store and a locator, the inventory reports per store how much is verified, declared and missing, and a name a store holds is held to that store's own convention.
+
+  ## Rationale
+
+  A catalog that says a data point exists but not where it lives cannot be used. The developer needs to know they are not duplicating something; the data engineer needs the coordinates to read it. One physical home is the normal case, two is common (a scrape and a lake export), and both must be expressible without duplicating the row. The same holds for a name: the catalog knows a data point by a family name in one store and a table name in another, so a convention belongs to the store that holds the name and not to the row.
+
+  ## Acceptance
+
+  * **R9.1** - Given a row, when it is validated, then it has exactly one primary source and at least one store drawn from the configured list, and two primaries or an unknown store fails naming the row and the value.
+  * **R9.2** - Given a row with several sources, when it is validated, then every source shares the row's shape and a locator is present for every store except the one whose name is already the locator.
+  * **R9.3** - Given a registry, when inventory --by-store runs, then it reports per store how many data points are verified, declared and missing, so a reader can see which of their stores is unverified instead of assuming all of them are watched.
+  * **R9.4** - Given a row whose canonical unit differs from a source's physical scale, when the source is read, then unit_scale states the multiplier, and a missing scale where the store's evidence reports different units is a finding.
+  * **R9.5** - Given a project that states a naming convention for a store, when check runs, then a source whose family, table, topic, column or partition shape breaks that store's convention fails naming the store, the row and the field, and a convention stated for one store never fires on a source in another.
+  * **R9.6** - Given a rule set, when check runs, then every configured naming rule that is switched off, or that cannot apply to a store's shape, is printed as a notice on every run, so a rule a reader believes is enforced is never a rule nobody applies.

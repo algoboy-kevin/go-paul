@@ -1,0 +1,5 @@
+# HELP ranking_score_v2 Mean ranking score of the candidate model, per variant.
+# TYPE ranking_score_v2 gauge
+ranking_score_v2{variant="control"} 1
+ranking_score_v2{variant="v2"} 1
+ranking_score_v2{variant="v3"} 1

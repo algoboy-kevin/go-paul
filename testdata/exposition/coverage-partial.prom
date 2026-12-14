@@ -1,0 +1,8 @@
+# The narrow capture for testdata/coverage-partial: two of the five declared
+# families, both from metrics.go. The artefact never reached other.go.
+# HELP cov_a A.
+# TYPE cov_a gauge
+cov_a 1
+# HELP cov_b B.
+# TYPE cov_b gauge
+cov_b 2

@@ -1,7 +1,7 @@
 # AGENTS.md
 
 Instructions for AI coding agents working in this repository. The full rules are in [CONTRIBUTING.md](CONTRIBUTING.md);
-this file is the short version. The product requirements are in [.paul/docs/PRD.md](.paul/docs/PRD.md).
+this file is the short version. The product requirements are in [docs/PRD.md](docs/PRD.md).
 
 ## What this repository is
 
@@ -15,7 +15,7 @@ silently.
 Everything of paul's own lives under **`.paul/`**:
 
 ```
-.paul/docs/       the product documents (david's docs root: PRD, requirements, features, specs)
+docs/              the product documents (david's docs root: PRD, requirements, features, specs)
 .paul/rules.yaml  the rule set paul enforces
 .paul/registry.json  the contract (committed, generated + authored halves)
 .paul/schema/     the registry and event-envelope schemas
@@ -25,7 +25,7 @@ Do not create a top-level `docs/` directory. Do not add a second dot-directory f
 
 ## Workflow rules (read before touching anything)
 
-- **Docs-only changes** (`.paul/docs/**`, root `*.md`, `LICENSE`) go straight to the `development` branch.
+- **Docs-only changes** (`docs/**`, root `*.md`, `LICENSE`) go straight to the `development` branch.
 - **Code changes** (anything else — including `go.mod`, `.paul/rules.yaml`, `.paul/registry.json`, `.github/**`,
   `internal/**`, `cmd/**`) need a pull request into `development`: one PR per task, from a branch `pd/PD-<n>-<slug>`.
 - Never push to `main`. Never push code directly to `development`. Never use `--no-verify`.

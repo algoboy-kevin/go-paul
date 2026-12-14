@@ -1,0 +1,36 @@
+{
+  "schema_version": 2,
+  "view": "complete",
+  "rows": {
+    "match_duration_seconds": {
+      "producer": "gameplay/metrics.go:8",
+      "producer_group": "gameplay",
+      "shape": "series",
+      "stability": "public",
+      "unit": "seconds",
+      "definition": "wall duration of a completed match, histogram",
+      "consumer": "live ops",
+      "owner": "gameplay",
+      "status": "active",
+      "aggregation": "instant",
+      "sources": [
+        {
+          "store": "prometheus",
+          "locator": "metrics: match_duration",
+          "role": "primary",
+          "cardinality_bound": 60,
+          "cardinality_note": "modes(12) * regions(4) = 48, bounded at 60",
+          "type": "histogram",
+          "labels": [
+            "mode",
+            "region"
+          ],
+          "series_observed": 48,
+          "verdict": "verified",
+          "verdict_as_of": "2026-12-14T00:00:00Z",
+          "evidence_run_id": "sha256:f7b3347127849c903454c33ba29e23089cd7c3838a00e141f5b838ca60569310"
+        }
+      ]
+    }
+  }
+}

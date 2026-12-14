@@ -1,0 +1,6 @@
+# HELP webhook_failures Failed webhook deliveries in the window, per plan bucket.
+# TYPE webhook_failures counter
+webhook_failures{plan="free"} 1
+webhook_failures{plan="starter"} 1
+webhook_failures{plan="pro"} 1
+webhook_failures{plan="enterprise"} 1
