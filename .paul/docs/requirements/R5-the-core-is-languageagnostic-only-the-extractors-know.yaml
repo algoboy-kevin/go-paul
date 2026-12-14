@@ -10,7 +10,7 @@ needs: [R1]
 blocked: false
 criteria:
   - id: R5.1
-    text: "Given the extractor interface, when a new language extractor is added, then no file outside its package changes."
+    text: "Given the extractor interface, when a new language extractor is added, then no file outside its package and the single registration point in internal/extract/all changes, because a registration list is one line and a check is not."
     state: not_run
     evidence_level: unit
   - id: R5.2
@@ -39,7 +39,7 @@ body: |
 
   ## Acceptance
 
-  * **R5.1** - Given the extractor interface, when a new language extractor is added, then no file outside its package changes.
+  * **R5.1** - Given the extractor interface, when a new language extractor is added, then no file outside its package and the single registration point in internal/extract/all changes, because a registration list is one line and a check is not.
   * **R5.2** - Given the Go extractor, when it reads a descriptor, then the row carries producer as file:line.
   * **R5.3** - Given the scrape extractor, when it reads a fixture written by another language's exposition, then it produces valid rows with no language-specific field.
   * **R5.4** - Given a scrape-only run, when it produces a registry, then the output declares itself a partial view and no row is marked absent or dead, because an unobserved vector writes nothing to the exposition and silence is not proof of absence.

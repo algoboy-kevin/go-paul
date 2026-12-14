@@ -1,6 +1,6 @@
 id: R4
 title: "Existence is decided by the exposition, never by source parsing"
-statement: "Given an exposition and a source tree, when gen runs, then a row is marked exists only if its series appears in the exposition, and source parsing alone can never mark a row as existing."
+statement: "Given an exposition and a source tree, when a gen pass merges them, then a row is marked exists only if its series appears in the exposition, and source parsing alone can never mark a row as existing."
 rationale: "A declared descriptor that is never wired is the failure that motivated this tool. The exposition is what a scraper sees, so it is the only honest witness of existence."
 priority: must
 phase: "0.1.0"
@@ -10,17 +10,17 @@ needs: [R1]
 blocked: false
 criteria:
   - id: R4.1
-    text: "Given an exposition containing a series, when gen runs, then that series' row has status exists."
+    text: "Given an exposition containing a series, when a gen pass merges them, then that series' row has status exists."
     state: passed
     evidence: '"if row.Emitted != EmittedExists {" -- internal/registry/merge_test.go:198'
     evidence_level: unit
   - id: R4.2
-    text: "Given a descriptor declared in source whose series is absent from the exposition, when gen runs, then the row is not marked exists."
+    text: "Given a descriptor declared in source whose series is absent from the exposition, when a gen pass merges them, then the row is not marked exists."
     state: passed
     evidence: '"if row.Emitted != EmittedAbsent {" -- internal/registry/merge_test.go:220'
     evidence_level: unit
   - id: R4.3
-    text: "Given a saved exposition file and no running service, when gen runs against the file, then it produces the same rows as a live scrape."
+    text: "Given a saved exposition file and no running service, when a gen pass merges them against the file, then it produces the same rows as a live scrape."
     state: passed
     evidence: '"if !bytes.Equal(fromFile, fromURL) {" -- cmd/paul/gen_test.go:351'
     evidence_level: unit
@@ -32,7 +32,7 @@ criteria:
 body: |
   ## Statement
 
-  Given an exposition and a source tree, when gen runs, then a row is marked exists only if its series appears in the exposition, and source parsing alone can never mark a row as existing.
+  Given an exposition and a source tree, when a gen pass merges them, then a row is marked exists only if its series appears in the exposition, and source parsing alone can never mark a row as existing.
 
   ## Rationale
 
@@ -40,7 +40,7 @@ body: |
 
   ## Acceptance
 
-  * **R4.1** - Given an exposition containing a series, when gen runs, then that series' row has status exists.
-  * **R4.2** - Given a descriptor declared in source whose series is absent from the exposition, when gen runs, then the row is not marked exists.
-  * **R4.3** - Given a saved exposition file and no running service, when gen runs against the file, then it produces the same rows as a live scrape.
+  * **R4.1** - Given an exposition containing a series, when a gen pass merges them, then that series' row has status exists.
+  * **R4.2** - Given a descriptor declared in source whose series is absent from the exposition, when a gen pass merges them, then the row is not marked exists.
+  * **R4.3** - Given a saved exposition file and no running service, when a gen pass merges them against the file, then it produces the same rows as a live scrape.
   * **R4.4** - Given a metric family whose labels make it emit no series until its first observation, when the series is absent from the exposition, then the row is marked absent rather than dead, and only an authored status of idle exempts it from the R2.2 failure.
