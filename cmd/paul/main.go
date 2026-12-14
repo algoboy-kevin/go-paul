@@ -11,6 +11,9 @@ import (
 
 	"github.com/spf13/cobra"
 
+	// The extractor catalogue: every language registers itself from its own
+	// package, so the command tree names none of them.
+	_ "github.com/algoboy-kevin/go-paul/internal/extract/all"
 	"github.com/algoboy-kevin/go-paul/internal/version"
 )
 
@@ -36,6 +39,8 @@ without the registry changing with it.`,
 		SilenceUsage:  true,
 		SilenceErrors: false,
 	}
+
+	root.AddCommand(newGenCommand())
 
 	root.AddCommand(&cobra.Command{
 		Use:   "version",

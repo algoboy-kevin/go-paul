@@ -1,0 +1,155 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/algoboy-kevin/go-paul/.paul/schema/registry.schema.json",
+  "title": "paul registry",
+  "description": "The committed contract: one row per data point, keyed by name. A row carries three groups of fields. Generated (type, unit, labels, series_observed, producer, emitted) is rewritten by `paul gen` on every run. Authored (tier, store, definition, consumer, owner, status, aggregation, window, cardinality_bound) is written by a human and never overwritten. An event row also carries promoted_columns. A row is either a metric row or an event row and nothing in between.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "view", "rows"],
+  "properties": {
+    "schema_version": {
+      "const": 1,
+      "description": "The registry format. It changes only when a reader of the old file cannot read the new one."
+    },
+    "view": {
+      "enum": ["complete", "partial"],
+      "description": "How much of the estate the run that wrote the file could see. complete is source plus exposition; partial is an exposition-only run, whose silence proves nothing, so no row in it may be called dead (R5.4)."
+    },
+    "rows": {
+      "type": "object",
+      "description": "One row per data point, keyed by the name a dashboard queries.",
+      "additionalProperties": { "$ref": "#/$defs/row" }
+    }
+  },
+  "$defs": {
+    "row": {
+      "description": "Either a metric row or an event row. A name is one or the other, never both.",
+      "oneOf": [
+        { "$ref": "#/$defs/metric_row" },
+        { "$ref": "#/$defs/event_row" }
+      ]
+    },
+    "metric_row": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "labels", "series_observed", "emitted", "status"],
+      "properties": {
+        "type": {
+          "enum": ["counter", "gauge", "histogram", "summary", "untyped"],
+          "description": "Generated: the Prometheus type. untyped is what a family with no # TYPE line is."
+        },
+        "unit": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Generated: the unit the source or the # UNIT line declares, empty when neither does."
+        },
+        "labels": {
+          "type": "array",
+          "description": "Generated: the label set, sorted, so two extractors cannot disagree about it.",
+          "items": { "type": "string", "pattern": "^[a-zA-Z_][a-zA-Z0-9_]*$" }
+        },
+        "series_observed": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Generated: how many series the family had in the exposition at scrape time. 0 for a family that emitted nothing."
+        },
+        "producer": {
+          "type": "string",
+          "pattern": "^[^:]+:[1-9][0-9]*$",
+          "description": "Generated: file:line of the declaration, for an extractor that reads source. Absent for a language-blind one."
+        },
+        "emitted": {
+          "enum": ["exists", "absent"],
+          "description": "Generated: the exposition's verdict, never a source scan (R4). What a scraper saw."
+        },
+        "tier": {
+          "enum": [0, 1, 2],
+          "description": "Authored: 0 core, 1 portfolio, 2 strategy. There is no tier 3."
+        },
+        "store": {
+          "enum": ["prometheus"],
+          "description": "Authored: where the data point lives. A metric row lives in Prometheus; an event row lives in parquet and is the other shape."
+        },
+        "definition": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Authored: the measurement, never a code symbol."
+        },
+        "consumer": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Authored: who reads it."
+        },
+        "owner": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Authored: who answers for it."
+        },
+        "status": {
+          "enum": ["active", "idle", "deprecated", "proposed"],
+          "description": "Authored intent. idle is the only value that exempts an absent series from the R2.2 failure, and it needs a why line."
+        },
+        "aggregation": {
+          "enum": ["instant", "cumulative", "rolling", "ewma", "max", "min", "sum"],
+          "description": "Authored: how the number is computed, so a _usd gauge is not ambiguous."
+        },
+        "window": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Authored: the span an aggregation covers, where it has one."
+        },
+        "cardinality_bound": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Authored: an expression over the label domains, e.g. symbols(30) * sides(2) = 60, which max_series_per_family is checked against before a new symbol set runs. It is not series_observed."
+        }
+      }
+    },
+    "event_row": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["store", "promoted_columns", "status"],
+      "properties": {
+        "store": {
+          "const": "parquet",
+          "description": "Authored: the event store."
+        },
+        "promoted_columns": {
+          "type": "array",
+          "minItems": 1,
+          "description": "Authored shape, generated from the event schema: every promoted column carries a type, because a name is not enough to read a tape back (R7.3).",
+          "items": { "$ref": "#/$defs/promoted_column" }
+        },
+        "type": {
+          "enum": ["counter", "gauge", "histogram", "summary", "untyped"],
+          "description": "Present only on a row paul has already generated; a fresh event row carries none."
+        },
+        "unit": { "type": "string", "minLength": 1 },
+        "labels": {
+          "type": "array",
+          "items": { "type": "string", "pattern": "^[a-zA-Z_][a-zA-Z0-9_]*$" }
+        },
+        "series_observed": { "type": "integer", "minimum": 0 },
+        "producer": { "type": "string", "pattern": "^[^:]+:[1-9][0-9]*$" },
+        "emitted": { "enum": ["exists", "absent"] },
+        "tier": { "enum": [0, 1, 2] },
+        "definition": { "type": "string", "minLength": 1 },
+        "consumer": { "type": "string", "minLength": 1 },
+        "owner": { "type": "string", "minLength": 1 },
+        "status": { "enum": ["active", "idle", "deprecated", "proposed"] },
+        "aggregation": { "enum": ["instant", "cumulative", "rolling", "ewma", "max", "min", "sum"] },
+        "window": { "type": "string", "minLength": 1 },
+        "cardinality_bound": { "type": "string", "minLength": 1 }
+      }
+    },
+    "promoted_column": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "parquet_type"],
+      "properties": {
+        "name": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$" },
+        "parquet_type": { "enum": ["int64", "float64", "string", "bool"] }
+      }
+    }
+  }
+}

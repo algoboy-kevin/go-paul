@@ -10,20 +10,24 @@ needs: [R1]
 blocked: false
 criteria:
   - id: R5.1
-    text: "Given the extractor interface, when a new language extractor is added, then no file outside its package changes."
-    state: not_run
+    text: "Given the extractor interface, when a new language extractor is added, then no file outside its package and the single registration point in internal/extract/all changes, because a registration list is one line and a check is not."
+    state: passed
+    evidence: '"func TestCatalogueRegistersEachExtractorOnce(t *testing.T) {" -- internal/extract/all/all_test.go:40'
     evidence_level: unit
   - id: R5.2
     text: "Given the Go extractor, when it reads a descriptor, then the row carries producer as file:line."
-    state: not_run
+    state: passed
+    evidence: '"if want := "metrics.go:" + strconv.Itoa(line); d.Producer != want {" -- internal/extract/go/goast_test.go:65'
     evidence_level: unit
   - id: R5.3
     text: "Given the scrape extractor, when it reads a fixture written by another language's exposition, then it produces valid rows with no language-specific field."
-    state: not_run
+    state: passed
+    evidence: '"if len(defects) != 0 {" -- internal/extract/scrape/scrape_test.go:65'
     evidence_level: unit
   - id: R5.4
     text: "Given a scrape-only run, when it produces a registry, then the output declares itself a partial view and no row is marked absent or dead, because an unobserved vector writes nothing to the exposition and silence is not proof of absence."
-    state: not_run
+    state: passed
+    evidence: '"if raw.(map[string]any)["emitted"] == "absent" {" -- cmd/paul/gen_test.go:124'
     evidence_level: unit
 body: |
   ## Statement
@@ -36,7 +40,7 @@ body: |
 
   ## Acceptance
 
-  * **R5.1** - Given the extractor interface, when a new language extractor is added, then no file outside its package changes.
+  * **R5.1** - Given the extractor interface, when a new language extractor is added, then no file outside its package and the single registration point in internal/extract/all changes, because a registration list is one line and a check is not.
   * **R5.2** - Given the Go extractor, when it reads a descriptor, then the row carries producer as file:line.
   * **R5.3** - Given the scrape extractor, when it reads a fixture written by another language's exposition, then it produces valid rows with no language-specific field.
   * **R5.4** - Given a scrape-only run, when it produces a registry, then the output declares itself a partial view and no row is marked absent or dead, because an unobserved vector writes nothing to the exposition and silence is not proof of absence.
