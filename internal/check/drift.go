@@ -106,15 +106,14 @@ func (c *checker) checkDrift() {
 		if count != 1 || primary.Store != registry.StorePrometheus {
 			continue
 		}
-		source := primary
-		present, known := c.presence(name, source)
+		present, known := c.presence(name, primary)
 		if !known {
 			// Nobody ever looked at this home: declared is not missing.
 			c.report.UnknownCount++
 			continue
 		}
 		if present {
-			if source.Verdict == registry.VerdictMissing && c.in.Drift {
+			if primary.Verdict == registry.VerdictMissing && c.in.Drift {
 				c.notice("stale: %s is in the evidence, but the registry records verdict: missing -- run paul gen", name)
 			}
 			continue
@@ -127,7 +126,7 @@ func (c *checker) checkDrift() {
 				Rule:    "R2.2",
 				Row:     name,
 				Subject: name,
-				Detail:  c.absenceDetail(name, source),
+				Detail:  c.absenceDetail(name, primary),
 				Fix: fmt.Sprintf("restore the data point, or set rows[%q].status to idle (with a reason saying when it first emits) or deprecated, or delete the row",
 					name),
 			})
