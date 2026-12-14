@@ -1,6 +1,6 @@
 id: R5
 title: "The core is language-agnostic; only the extractors know a language"
-statement: "Given two extractors, when they produce a registry, then the schema, the checks and the reports are identical and only the provenance differs."
+statement: "Given two extractors, when they produce a registry, then the schema, the checks and the reports are identical and only the provenance differs, while the row set may not be: an extractor that cannot see a data point says so rather than implying it does not exist."
 rationale: "paul must work on repositories in any language, and the test is that adding a language changes no check. Go and scrape ship first because that is what the estate needs today."
 priority: must
 phase: "0.1.0"
@@ -21,10 +21,14 @@ criteria:
     text: "Given the scrape extractor, when it reads a fixture written by another language's exposition, then it produces valid rows with no language-specific field."
     state: not_run
     evidence_level: unit
+  - id: R5.4
+    text: "Given a scrape-only run, when it produces a registry, then the output declares itself a partial view and no row is marked absent or dead, because an unobserved vector writes nothing to the exposition and silence is not proof of absence."
+    state: not_run
+    evidence_level: unit
 body: |
   ## Statement
 
-  Given two extractors, when they produce a registry, then the schema, the checks and the reports are identical and only the provenance differs.
+  Given two extractors, when they produce a registry, then the schema, the checks and the reports are identical and only the provenance differs, while the row set may not be: an extractor that cannot see a data point says so rather than implying it does not exist.
 
   ## Rationale
 
@@ -35,3 +39,4 @@ body: |
   * **R5.1** - Given the extractor interface, when a new language extractor is added, then no file outside its package changes.
   * **R5.2** - Given the Go extractor, when it reads a descriptor, then the row carries producer as file:line.
   * **R5.3** - Given the scrape extractor, when it reads a fixture written by another language's exposition, then it produces valid rows with no language-specific field.
+  * **R5.4** - Given a scrape-only run, when it produces a registry, then the output declares itself a partial view and no row is marked absent or dead, because an unobserved vector writes nothing to the exposition and silence is not proof of absence.

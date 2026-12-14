@@ -17,8 +17,8 @@ exposition, status is a judgement about intent, and conflating them was a defect
 
 | group | fields | written by |
 |---|---|---|
-| generated | `type`, `unit`, `labels`, `cardinality`, `producer`, `emitted` | `paul gen`, every run, overwritten |
-| authored | `tier`, `store`, `definition`, `consumer`, `owner`, `status`, `aggregation`, `window` | a human, never overwritten |
+| generated | `type`, `unit`, `labels`, `series_observed`, `producer`, `emitted` | `paul gen`, every run, overwritten |
+| authored | `tier`, `store`, `definition`, `consumer`, `owner`, `status`, `aggregation`, `window`, `cardinality_bound` | a human, never overwritten |
 | event only | `promoted_columns` (name plus Parquet type) | a human; shape generated from the schema |
 
 - `emitted` ∈ `exists`, `absent` — the exposition's verdict, never a source scan (R4). It is what a scraper saw.
@@ -31,6 +31,12 @@ exposition, status is a judgement about intent, and conflating them was a defect
 - `aggregation` ∈ `instant`, `cumulative`, `rolling`, `ewma`, `max`, `min`, `sum` and `window` gives its span where it has
   one. Without these a `_usd` gauge is ambiguous: an instantaneous 1 Hz sample, an EWMA, and a cumulative sum all print
   as `_usd` and evaluate differently.
+- **`series_observed` and `cardinality_bound` are two fields, not one.** `series_observed` is generated: the number of
+  series that family actually had in the exposition at scrape time, which is how an exploded label shows up. The bound
+  is authored: an expression over the label domains, e.g. `symbols(30) * sides(2) * venues(1) = 60`, which is what
+  `.paul/rules.yaml`'s `max_series_per_family` budget is checked against *before* a new symbol set runs. One field
+  cannot do both jobs — an observed count cannot enforce a pre-run budget, and a declared bound cannot notice that a
+  label took on a hundred values in production.
 - `definition` is a measurement, not a code symbol: `sum(abs(q_i)) / max(sum(abs(q_i)), x_eff)`, never
   `s.book.Gross()`.
 - A snapshot of the registry is archived per run with `git_sha` and `registry_sha256` (F1), so a tape resolves against
