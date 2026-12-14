@@ -1,0 +1,27 @@
+{
+  "store": "s3",
+  "as_of": "2026-12-14T00:00:00Z",
+  "objects": [
+    {
+      "path": "s3://lake/fills/dt=2026-12-13/part-0.parquet",
+      "columns": {
+        "ts_ns": "int64",
+        "size_bytes": "int64"
+      }
+    },
+    {
+      "path": "s3://lake/fills/dt=2026-12-14/part-0.parquet",
+      "columns": {
+        "ts_ns": "int64",
+        "size_bytes": "int64"
+      }
+    },
+    {
+      "path": "s3://lake/http/requests/dt=2026-12-14/part-0.parquet",
+      "columns": {
+        "ts_ns": "int64",
+        "value": "float64"
+      }
+    }
+  ]
+}

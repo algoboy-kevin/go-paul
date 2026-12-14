@@ -2,6 +2,38 @@
 
 All notable changes to `paul`. Versions are `MAJOR.MINOR.PATCH`.
 
+## Unreleased (0.1.0) — evidence adapters: four stores, one verdict rule
+
+`paul gen` now reads one dump per store instead of one exposition for the whole estate. `internal/evidence` holds one
+adapter per dump shape and a registry, so a run can be handed `prometheus`, a table catalogue, a Parquet manifest and
+a topic listing at once, and each store's rows get the verdict its own evidence supports: `verified` where an adapter
+looked and found the data point, `missing` where it looked and did not, and `declared` everywhere no adapter ran.
+
+- `--evidence <store>=<path>` (repeatable) replaces the single `--exposition`. The key is either a store name
+  (`postgres`, `s3`, `parquet`, `kafka`, `prometheus`) or an adapter name; `--exposition` still works for one release,
+  is read as exactly `--evidence prometheus=<path>`, and warns once per run.
+- Four adapters, all file-based: `prometheus` (a saved `/metrics` body → series existence and observed cardinality),
+  `catalog` (an `information_schema`-shaped dump → table and column existence for Postgres, MySQL, BigQuery and
+  ClickHouse), `manifest` (an object listing with Parquet schemas → dataset existence and columns, partitions
+  unioned), `topics` (a Kafka topic listing → topic existence). No driver, no client, no connection: paul reads dumps.
+- A row is a row half plus its `sources[]`, so an adapter speaks only to the sources whose store it handles and never
+  downgrades a home it cannot see. A row whose Prometheus source is verified and whose S3 replica was not read is
+  `verified` on the first and `declared` on the second — never `missing` on either.
+- A store with no adapter stays `declared`, and the run still prints one line per store with its verified, missing and
+  declared counts (R4.5). The registry's own `view` and the per-source `verdict` say it in the file too.
+- A declared column is checked against the columns the dump reports, by name, for a `fact` or a `snapshot`: a column
+  the catalogue does not have stops the run and names the row, the column, and what the store does have. Existence is
+  what is compared — the store's type dialect (`int8`, `LowCardinality(String)`) is reported, not compared with the
+  row's canonical `int64`/`string`, because one column is spelled differently in every store.
+- Verdicts are dated from the evidence: a dump that carries `as_of` dates its own verdicts rather than being stamped
+  with the wall clock at write time. Dumps taken at different moments stop the run and ask for `--verdict-as-of`,
+  because one run describes one moment (R4.6).
+- Objects a dump shows that no row addresses are printed, not invented: a table's locator is authored material, so
+  `gen` reports `public.invoices` as belonging to no row instead of writing a row with guessed coordinates.
+- The documented dump shapes live in `.paul/schema/evidence.catalog.schema.json`, `…manifest…`, `…topics…` and
+  `evidence.prometheus.md`; a test validates every fixture against the shape it claims to follow, so the docs cannot
+  drift from the reader. No new dependency.
+
 ## Unreleased (0.1.0) — `paul report` and the inventory
 
 `paul report` renders the human catalog from the committed registry and writes

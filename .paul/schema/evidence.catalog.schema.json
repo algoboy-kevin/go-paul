@@ -1,0 +1,64 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/algoboy-kevin/go-paul/.paul/schema/evidence.catalog.schema.json",
+  "title": "paul evidence dump - table catalogue",
+  "description": "What `paul gen --evidence postgres=<path>` (or mysql, bigquery, clickhouse) reads: a JSON dump of a table catalogue, produced by the operator from information_schema. It proves table and column existence and nothing else - a catalogue says nothing about row counts, so it never touches series_observed, and nothing about whether a row is a fact or a snapshot, so it never states a shape. Existence is checked by name; the store's own type dialect (`int8`, `LowCardinality(String)`) is reported but not compared with the row's canonical type (`int64`, `string`), because the same column is spelled differently in every store.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["tables"],
+  "properties": {
+    "store": {
+      "description": "Which store this catalogue came from. Optional: `--evidence postgres=...` already says it, and this field only fills in when the command line named the adapter (`--evidence catalog=...`).",
+      "type": "string",
+      "enum": ["postgres", "mysql", "bigquery", "clickhouse"]
+    },
+    "as_of": {
+      "description": "When the dump was taken, RFC3339. When present, gen dates the verdicts from this instead of from its own clock, so a fixture captured last month does not claim to have been observed today.",
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(Z|[+-][0-9]{2}:[0-9]{2})$"
+    },
+    "tables": {
+      "description": "One entry per table, at least one: an empty catalogue proves nothing and is refused.",
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["name", "columns"],
+        "properties": {
+          "schema": {
+            "description": "The schema, database or project the table lives in. The key paul matches is `schema.name`, which is the locator a row writes (`public.orders`).",
+            "type": "string",
+            "minLength": 1
+          },
+          "name": {
+            "description": "The table's name in the store.",
+            "type": "string",
+            "minLength": 1
+          },
+          "columns": {
+            "description": "Every column the table has, at least one: a table listed without columns cannot prove a column a row declares, so it is refused rather than silently un-verifying the row's columns.",
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["name", "type"],
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "type": {
+                  "description": "The type the store reports, in the store's own dialect.",
+                  "type": "string",
+                  "minLength": 1
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
