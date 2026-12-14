@@ -162,12 +162,16 @@ func (b *Base) deadCount() int {
 }
 
 // touched reports whether this change touches the file a finding points at. A
-// producer is "file:line" relative to the source tree; a schema path is a path.
+// producer is "file:line" or "hand:file:line" relative to the source tree; a
+// schema path is a path. The hand prefix is stripped first: it says who vouched
+// for the name, not where the construction is, and a file called
+// "hand:metrics.go" matches no change, so a hand-resolved row's finding would be
+// grandfathered on every --diff.
 func (b *Base) touched(root, source string) bool {
 	if source == "" {
 		return false
 	}
-	file := source
+	file := registry.ProducerPosition(source)
 	if i := strings.LastIndex(file, ":"); i > 0 {
 		file = file[:i]
 	}

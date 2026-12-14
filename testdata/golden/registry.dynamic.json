@@ -1,0 +1,66 @@
+{
+  "schema_version": 2,
+  "view": "complete",
+  "rows": {
+    "dyn_dropped": {
+      "producer": "hand:metrics.go:34",
+      "producer_group": "dynamic",
+      "status": "proposed",
+      "sources": [
+        {
+          "store": "prometheus",
+          "role": "primary",
+          "series_observed": 0,
+          "verdict": "missing",
+          "verdict_as_of": "2026-12-14T00:00:00Z",
+          "evidence_run_id": "sha256:1fe953897b9c0f35948e2e57c0600b753b27bf50e68332814879143c578be1a8"
+        }
+      ]
+    },
+    "dyn_exposure_usd": {
+      "producer": "hand:metrics.go:41",
+      "producer_group": "dynamic",
+      "status": "proposed",
+      "sources": [
+        {
+          "store": "prometheus",
+          "role": "primary",
+          "series_observed": 0,
+          "verdict": "missing",
+          "verdict_as_of": "2026-12-14T00:00:00Z",
+          "evidence_run_id": "sha256:1fe953897b9c0f35948e2e57c0600b753b27bf50e68332814879143c578be1a8"
+        }
+      ]
+    },
+    "dyn_queued": {
+      "producer": "hand:metrics.go:34",
+      "producer_group": "dynamic",
+      "status": "proposed",
+      "sources": [
+        {
+          "store": "prometheus",
+          "role": "primary",
+          "series_observed": 0,
+          "verdict": "missing",
+          "verdict_as_of": "2026-12-14T00:00:00Z",
+          "evidence_run_id": "sha256:1fe953897b9c0f35948e2e57c0600b753b27bf50e68332814879143c578be1a8"
+        }
+      ]
+    },
+    "dyn_requests_total": {
+      "producer": "metrics.go:15",
+      "producer_group": "dynamic",
+      "status": "proposed",
+      "sources": [
+        {
+          "store": "prometheus",
+          "role": "primary",
+          "series_observed": 0,
+          "verdict": "missing",
+          "verdict_as_of": "2026-12-14T00:00:00Z",
+          "evidence_run_id": "sha256:1fe953897b9c0f35948e2e57c0600b753b27bf50e68332814879143c578be1a8"
+        }
+      ]
+    }
+  }
+}

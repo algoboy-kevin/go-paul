@@ -2,6 +2,41 @@
 
 All notable changes to `paul`. Versions are `MAJOR.MINOR.PATCH`.
 
+## Unreleased (0.1.0) — dynamic names: an authored allowlist
+
+`paul gen` can now catalogue a real codebase whose metric names are assembled at run time. A name paul cannot read is
+still an error — it never guesses — but a human can declare that exact construction in `.paul/rules.yaml`, and the row
+says so.
+
+- `naming.dynamic_names` in the rule set is an authored list of `{file, line, family, why}` entries. Each vouches for
+  one construction (`file:line`, the position the unresolved-name error already prints) and names the family it builds.
+  Several families at one position are several entries: a loop over a table of names builds them all at one
+  construction, and each name is one row. Every entry needs its `why`; an exemption without a justification is a
+  comment nobody can review.
+- An exempted row carries `producer: hand:file:line` instead of `file:line`, and the schema's `producer` pattern is
+  widened to accept exactly those two shapes. The prefix is not formatting: `file:line` is a declaration paul parsed
+  and `hand:file:line` is a name a human vouched for, and it is the only thing a reader of the committed registry has
+  to tell them apart. It is never stripped from a report (S1).
+- A hand-declared family is the **full** metric name and is used exactly as written; namespace and subsystem are not
+  prefixed onto it. An entry that omits the namespace a declaration really applies stops the run and says which prefix
+  the position builds, because the alternative is a row for a family no store ever shows.
+- Every run prints `N names resolved by hand`, next to the row count, whether or not the number is zero — like
+  `check`'s `idle_count`, so the exemption cannot grow quietly.
+- An entry the source no longer matches is an **error**, not a silent pass: the code moved, the name became static, the
+  file is not in the tree paul reads, or the entry is a typo. The message names the entry and says which of those it
+  is, so the allowlist cannot rot into fiction.
+- The unresolved-name error now names a remedy that works — write the name as a literal or a constant, or list the
+  position under `naming.dynamic_names`. It no longer promises that hand-declaring the row in the registry helps,
+  because `gen` fails before it reads the registry.
+- `check --diff` resolves a `hand:` producer to its file before comparing it with the changed-file set. Without the
+  strip, `hand:metrics.go:17` reads as the file `hand:metrics.go`, which no change touches, so every drift finding
+  about a hand-resolved row would be silently grandfathered.
+- `internal/extract/` gained no package-level state: the allowlist reaches the Go extractor through a copy-returning
+  `WithDynamicNames` method, and `gen` reaches it through a language-agnostic interface it declares itself. The rule
+  set is loaded before the source read, so the policy the run prints is the policy the walk honoured.
+- `testdata/dynamic/` is the fixture (one table of names, one run-time suffix, one static control) and
+  `testdata/golden/registry.dynamic.json` is the registry the run reproduces byte for byte.
+
 ## Unreleased (0.1.0) — evidence adapters: four stores, one verdict rule
 
 `paul gen` now reads one dump per store instead of one exposition for the whole estate. `internal/evidence` holds one

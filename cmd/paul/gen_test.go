@@ -454,7 +454,7 @@ func TestGenRefusesAnUnresolvedNameAndWritesNothing(t *testing.T) {
 		t.Fatal("gen error = nil, want a refusal for the two unresolved declarations")
 	}
 	text := err.Error()
-	for _, want := range []string{"metrics.go:17", "metrics.go:27", "will not guess"} {
+	for _, want := range []string{"metrics.go:17", "metrics.go:27", "will not guess", "naming.dynamic_names"} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("error = %q, want it to contain %q", text, want)
 		}
@@ -552,5 +552,213 @@ func TestGenNeedsAnExpositionAKnownLanguageAndAnAsOf(t *testing.T) {
 		"--registry", filepath.Join(t.TempDir(), "r.json"), "--verdict-as-of", "yesterday")
 	if err == nil || !strings.Contains(err.Error(), "RFC3339") {
 		t.Fatalf("gen error = %v, want one naming the timestamp format", err)
+	}
+}
+
+// dynamicEntries is the allowlist a human writes for testdata/dynamic: one entry per
+// family at the two constructions paul cannot read. Two families share the first
+// position, because one loop builds both.
+const dynamicEntries = `  dynamic_names:
+    - {file: metrics.go, line: 34, family: dyn_queued, why: "the name comes from the helps table"}
+    - {file: metrics.go, line: 34, family: dyn_dropped, why: "the name comes from the helps table"}
+    - {file: metrics.go, line: 43, family: dyn_exposure_usd, why: "the suffix is chosen at run time"}
+`
+
+// rulesWithDynamicNames copies the shipped rule set and adds the allowlist under
+// its real naming block, so the test runs against the file an operator would write
+// rather than a private minimal one.
+func rulesWithDynamicNames(t *testing.T, entries string) string {
+	t.Helper()
+	root := repoRoot(t)
+	base, err := os.ReadFile(filepath.Join(root, ".paul", "rules.yaml"))
+	if err != nil {
+		t.Fatalf("read the rule set: %v", err)
+	}
+	body := strings.Replace(string(base), "naming:\n", "naming:\n"+entries, 1)
+	if body == string(base) {
+		t.Fatal("the rule set has no naming block: the fixture moved")
+	}
+	path := filepath.Join(t.TempDir(), "rules.yaml")
+	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+		t.Fatalf("write the rule set: %v", err)
+	}
+	return path
+}
+
+// genDynamicArgs is one gen invocation over the dynamic fixture, with the allowlist
+// and the pinned commit and as-of, so its output can be compared byte for byte.
+func genDynamicArgs(t *testing.T, rulesPath, registryPath string) []string {
+	t.Helper()
+	root := repoRoot(t)
+	return []string{
+		"gen",
+		"--root", filepath.Join(root, "testdata", "dynamic"),
+		"--evidence", "prometheus=" + filepath.Join(root, "testdata", "exposition", "empty.prom"),
+		"--registry", registryPath,
+		"--schema", filepath.Join(root, ".paul", "schema", "registry.schema.json"),
+		"--rules", rulesPath,
+		"--git-sha", testCommit,
+		"--verdict-as-of", testAsOf,
+	}
+}
+
+// TestGenCataloguesACodebaseWithDynamicNames is the feature end to end: without the
+// allowlist the run refuses; with it the run writes a registry whose hand-declared
+// rows validate against the schema, prints how many names it resolved by hand, and
+// a report keeps the hand: prefix visible.
+func TestGenCataloguesACodebaseWithDynamicNames(t *testing.T) {
+	root := repoRoot(t)
+	dir := t.TempDir()
+	registryPath := filepath.Join(dir, "registry.json")
+	rulesPath := rulesWithDynamicNames(t, dynamicEntries)
+
+	stdout, err := run(t, genDynamicArgs(t, rulesPath, registryPath)...)
+	if err != nil {
+		t.Fatalf("gen error = %v, want the run to catalogue a tree whose names a human declared\n%s", err, stdout)
+	}
+	if !strings.Contains(stdout, "3 names resolved by hand") {
+		t.Fatalf("stdout = %q, want the exemption count printed", stdout)
+	}
+
+	// The registry the run wrote validated against the schema before it was saved:
+	// gen refuses to write a document with a defect, so a file here is a proof.
+	got, err := os.ReadFile(registryPath)
+	if err != nil {
+		t.Fatalf("read the registry: %v", err)
+	}
+	want, err := os.ReadFile(filepath.Join(root, "testdata", "golden", "registry.dynamic.json"))
+	if err != nil {
+		t.Fatalf("read the golden: %v", err)
+	}
+	if !bytes.Equal(got, want) {
+		t.Fatalf("gen did not reproduce the golden registry byte for byte:\n--- got ---\n%s\n--- want ---\n%s", got, want)
+	}
+
+	reg, err := registry.Load(registryPath)
+	if err != nil {
+		t.Fatalf("load the registry: %v", err)
+	}
+	wantProducers := map[string]string{
+		// Declared by hand: the prefix says a human vouched for the name.
+		"dyn_queued":       "hand:metrics.go:34",
+		"dyn_dropped":      "hand:metrics.go:34",
+		"dyn_exposure_usd": "hand:metrics.go:41",
+		// Read from source: an allowlist changes only what paul could not read.
+		"dyn_requests_total": "metrics.go:15",
+	}
+	for name, producer := range wantProducers {
+		row, ok := reg.Rows[name]
+		if !ok {
+			t.Fatalf("registry has no row for %q (rows: %d)", name, len(reg.Rows))
+		}
+		if row.Producer != producer {
+			t.Fatalf("%s producer = %q, want %q", name, row.Producer, producer)
+		}
+	}
+
+	// The report shows the prefix as written: a report that reformatted hand:X back
+	// to a plain file:line would hide exactly the fact the exemption exists to
+	// expose (S1).
+	docsDir := filepath.Join(dir, "docs")
+	if _, err := run(t, "report",
+		"--registry", registryPath,
+		"--rules", filepath.Join(root, ".paul", "rules.yaml"),
+		"--docs", docsDir,
+	); err != nil {
+		t.Fatalf("report error = %v", err)
+	}
+	inventory, err := os.ReadFile(filepath.Join(docsDir, "INVENTORY.md"))
+	if err != nil {
+		t.Fatalf("read INVENTORY.md: %v", err)
+	}
+	for _, want := range []string{
+		"producer: hand:metrics.go:34",
+		"producer: hand:metrics.go:41",
+		"producer: metrics.go:15",
+	} {
+		if !strings.Contains(string(inventory), want) {
+			t.Fatalf("INVENTORY.md does not contain %q:\n%s", want, inventory)
+		}
+	}
+}
+
+// TestGenRefusesADynamicNameWithoutAnAllowlistEntry pins the unchanged half: the
+// refusal names the exact file:line, and the fixture it refuses is the one the
+// allowlist above makes runnable.
+func TestGenRefusesADynamicNameWithoutAnAllowlistEntry(t *testing.T) {
+	root := repoRoot(t)
+	registryPath := filepath.Join(t.TempDir(), "registry.json")
+
+	stdout, err := run(t, genDynamicArgs(t, filepath.Join(root, ".paul", "rules.yaml"), registryPath)...)
+	if err == nil {
+		t.Fatalf("gen error = nil, want a refusal for two names no allowlist lists\n%s", stdout)
+	}
+	for _, want := range []string{"metrics.go:34", "metrics.go:43", "naming.dynamic_names"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Fatalf("error = %q, want it to contain %q", err, want)
+		}
+	}
+	if _, statErr := os.Stat(registryPath); statErr == nil {
+		t.Fatal("gen wrote a registry for a run it refused")
+	}
+}
+
+// TestGenRefusesAStaleDynamicNameEntry is the anti-rot rule at the command's edge:
+// an entry whose line no longer holds an unresolvable name fails the run instead of
+// passing silently, and nothing is written.
+func TestGenRefusesAStaleDynamicNameEntry(t *testing.T) {
+	dir := t.TempDir()
+	registryPath := filepath.Join(dir, "registry.json")
+	stale := dynamicEntries + `    - {file: metrics.go, line: 99, family: dyn_gone_usd, why: "the code moved and this entry did not"}
+`
+	rulesPath := rulesWithDynamicNames(t, stale)
+
+	_, err := run(t, genDynamicArgs(t, rulesPath, registryPath)...)
+	if err == nil {
+		t.Fatal("gen error = nil, want a refusal for an allowlist entry the source no longer has")
+	}
+	for _, want := range []string{"metrics.go:99", "dyn_gone_usd", "naming.dynamic_names", "remove the entry"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Fatalf("error = %q, want it to contain %q", err, want)
+		}
+	}
+	if _, statErr := os.Stat(registryPath); statErr == nil {
+		t.Fatal("gen wrote a registry while its allowlist pointed at code that is gone")
+	}
+}
+
+// TestGenPrintsTheExemptionCountOnEveryRun keeps the number visible even when it is
+// zero, like check's idle_count: a count that appears only when it is interesting
+// cannot show a list that grew.
+func TestGenPrintsTheExemptionCountOnEveryRun(t *testing.T) {
+	root := repoRoot(t)
+	registryPath := filepath.Join(t.TempDir(), "registry.json")
+
+	stdout, err := run(t, genArgs(t, root, registryPath)...)
+	if err != nil {
+		t.Fatalf("gen error = %v\n%s", err, stdout)
+	}
+	if !strings.Contains(stdout, "0 names resolved by hand") {
+		t.Fatalf("stdout = %q, want the zero exemption count printed", stdout)
+	}
+}
+
+// TestGenSaysWhenALanguageBlindRunCannotUseTheAllowlist keeps the exemption from
+// being silently ignored: --lang scrape reads no source, so an entry cannot be
+// matched against a declaration, and the run says so instead of looking like a
+// successful exemption.
+func TestGenSaysWhenALanguageBlindRunCannotUseTheAllowlist(t *testing.T) {
+	registryPath := filepath.Join(t.TempDir(), "registry.json")
+	rulesPath := rulesWithDynamicNames(t, dynamicEntries)
+
+	args := append(genDynamicArgs(t, rulesPath, registryPath), "--lang", "scrape")
+	stdout, err := run(t, args...)
+	if err != nil {
+		t.Fatalf("gen error = %v, want a partial-view run\n%s", err, stdout)
+	}
+	for _, want := range []string{"reads no source", "3 naming.dynamic_names entries", "0 names resolved by hand"} {
+		if !strings.Contains(stdout, want) {
+			t.Fatalf("stdout = %q, want it to contain %q", stdout, want)
+		}
 	}
 }

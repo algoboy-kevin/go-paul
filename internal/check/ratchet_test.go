@@ -1,6 +1,7 @@
 package check
 
 import (
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -134,6 +135,37 @@ func TestLoadBaseRefusesARevisionThatDoesNotExist(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "--diff") {
 		t.Fatalf("error = %q, want it to name --diff", err)
+	}
+}
+
+// TestTouchedResolvesAHandProducerToTheSameFile is the ratchet half of the hand:
+// prefix. A drift finding about a row a human declared points at
+// hand:metrics.go:17; splitting at the last colon without stripping the prefix
+// yields the file "hand:metrics.go", which no change ever touches, so the finding
+// would be grandfathered on every --diff.
+func TestTouchedResolvesAHandProducerToTheSameFile(t *testing.T) {
+	root := t.TempDir()
+	path := filepath.Join(root, "metrics.go")
+	if err := os.WriteFile(path, []byte("package svc\n"), 0o644); err != nil {
+		t.Fatalf("write the source file: %v", err)
+	}
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		t.Fatalf("abs %s: %v", path, err)
+	}
+
+	changed := &Base{Touched: map[string]bool{resolvePath(abs): true}}
+	for _, source := range []string{"metrics.go:17", "hand:metrics.go:17"} {
+		if !changed.touched(root, source) {
+			t.Fatalf("touched(%q) = false, want the changed file matched", source)
+		}
+	}
+
+	untouched := &Base{Touched: map[string]bool{}}
+	for _, source := range []string{"metrics.go:17", "hand:metrics.go:17"} {
+		if untouched.touched(root, source) {
+			t.Fatalf("touched(%q) = true, want a file this change does not touch to stay untouched", source)
+		}
 	}
 }
 

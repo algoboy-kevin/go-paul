@@ -73,6 +73,15 @@ type NamingRules struct {
 	// read as a dimensionless measure (a score, a share, a rate) instead of an
 	// error.
 	AllowDimensionless bool `yaml:"allow_dimensionless"`
+
+	// DynamicNames are the authored exemptions for metric names paul cannot
+	// resolve statically: each vouches for one construction and names the family
+	// it builds, and gen writes those rows with `producer: hand:file:line`. They
+	// are declared here so the strict loader accepts the key and registry
+	// validates each entry; the checker itself does not act on them, because
+	// whether an entry still matches its code is a question only a source read
+	// can answer.
+	DynamicNames []registry.DynamicName `yaml:"dynamic_names"`
 }
 
 // StabilityRules is the promise half: which levels exist, which dependencies
