@@ -38,6 +38,8 @@ const (
 	CodeStatusUnknown       = "status.not-allowed"
 	CodeEnvelopeField       = "event.envelope-field"
 	CodeColumnType          = "event.column-type"
+	CodeEvUnobserved        = "event.ev-unobserved"
+	CodeEvUndeclared        = "event.ev-undeclared"
 )
 
 // Violation is one finding, addressed the way a reader can act on it: what is
@@ -392,4 +394,17 @@ func plural(n int) string {
 		return ""
 	}
 	return "s"
+}
+
+// sortedKeys returns a count map's keys in ascending order. A finding is appended
+// while a map is walked, so fixing the order here keeps two runs over the same
+// registry writing the same report, and keeps a review diff of two reports a diff of
+// the facts rather than of Go's map order.
+func sortedKeys(counts map[string]int) []string {
+	keys := make([]string, 0, len(counts))
+	for key := range counts {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+	return keys
 }
