@@ -12,23 +12,31 @@ import (
 //
 // Producer is provenance — "file:line" — and is empty for an extractor that is
 // language-blind, because a scraper cannot know which file declared a series.
+// ProducerGroup names the component that declares the family — a module, a
+// package, a component — and is empty for the same reason.
 type Descriptor struct {
-	Name     string
-	Type     string
-	Unit     string
-	Labels   []string
-	Producer string
+	Name          string
+	Type          string
+	Unit          string
+	Labels        []string
+	Producer      string
+	ProducerGroup string
 }
 
 // Observation is one family's presence in an exposition: how many series it had
 // at scrape time, and what the exposition said about its shape for a family the
 // source did not declare.
+//
+// ProducerGroup exists here so an extractor that can name the component has
+// somewhere to put it; an exposition cannot, so scrape leaves it empty and the
+// merge leaves the row's group empty rather than inventing one.
 type Observation struct {
-	Family string
-	Type   string
-	Unit   string
-	Labels []string
-	Series int
+	Family        string
+	Type          string
+	Unit          string
+	Labels        []string
+	Series        int
+	ProducerGroup string
 }
 
 // Input is one gen run: where the view came from and what it saw.
@@ -42,8 +50,8 @@ type Input struct {
 //
 // The rules live here, in one place, because they are the contract:
 //
-//   - generated fields (type, unit, labels, series_observed, producer) are
-//     rewritten from this run's descriptors and observations;
+//   - generated fields (type, unit, labels, series_observed, producer,
+//     producer_group) are rewritten from this run's descriptors and observations;
 //   - authored fields are copied from the previous row untouched. The only
 //     authored field gen ever writes is status = proposed, on a row that has no
 //     status at all;
@@ -129,6 +137,7 @@ func Merge(prev Registry, in Input) (Registry, error) {
 			row.Unit = descriptor.Unit
 			row.Labels = canonicalLabels(descriptor.Labels)
 			row.Producer = descriptor.Producer
+			row.ProducerGroup = descriptor.ProducerGroup
 		case observed:
 			// The source says nothing about this family — either the run is
 			// exposition-only, or the family is emitted by something paul cannot
@@ -138,6 +147,7 @@ func Merge(prev Registry, in Input) (Registry, error) {
 			row.Unit = observation.Unit
 			row.Labels = canonicalLabels(observation.Labels)
 			row.Producer = ""
+			row.ProducerGroup = observation.ProducerGroup
 		}
 
 		switch {

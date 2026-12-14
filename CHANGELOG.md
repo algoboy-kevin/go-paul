@@ -2,13 +2,32 @@
 
 All notable changes to `paul`. Versions are `MAJOR.MINOR.PATCH`.
 
+## Unreleased (0.1.0) — the generalised row model
+
+The row model was written first for a trading service, and the first draft of it showed: `tier` 0/1/2 meant core /
+portfolio / strategy, words that fit one domain and say nothing in the other six in
+`.paul/docs/supporting/DOC2-use-cases.md`. They are replaced.
+
+- `tier` (integers 0, 1, 2) becomes `stability`, an authored string: `public` (promised outside the team),
+  `internal` (used to operate the service), `experimental` (a flag, a model, a rollout). It says what we promise a
+  consumer — not where the data lives and not who owns it — which is the only axis the seven domains share.
+  `gen` never writes it, and an unknown value fails to load with an error naming the row and the value.
+- `producer_group` is a new generated field: the module, package or component that declares the data point. The `go`
+  extractor sets it to the declaring package's path relative to the tree it read (`internal/obs`), or the package name
+  when the file sits at the root of that tree; `scrape` cannot know it and leaves it empty. R3.2 reads it to notice a
+  public promise living inside a component that also holds an experiment.
+- `.paul/schema/registry.schema.json` follows: `tier` leaves the schema, `stability` joins the authored group as an
+  enum, `producer_group` joins the generated group, and a key the schema does not name is still refused.
+- The goldens under `testdata/` and `.paul/registry.json` with its stamp are regenerated from the same inputs, so
+  `gen` still reproduces them byte for byte.
+
 ## Unreleased (0.1.0) — `paul gen`
 
 `paul gen [--lang go|scrape] [--exposition PATH|URL]` writes `.paul/registry.json` from a source tree and a
 Prometheus text exposition, and `.paul/registry.stamp.json` beside it.
 
-- A row carries three groups: generated (`type`, `unit`, `labels`, `series_observed`, `producer`, `emitted`),
-  authored (`tier`, `store`, `definition`, `consumer`, `owner`, `status`, `aggregation`, `window`,
+- A row carries three groups: generated (`type`, `unit`, `labels`, `series_observed`, `producer`, `producer_group`,
+  `emitted`), authored (`stability`, `store`, `definition`, `consumer`, `owner`, `status`, `aggregation`, `window`,
   `cardinality_bound`) and, on an event row, `promoted_columns`. `gen` rewrites the generated half every run and
   never overwrites an authored field; the only authored field it ever writes is `status: proposed`, on a row that
   has no status at all.

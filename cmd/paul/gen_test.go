@@ -145,7 +145,7 @@ func TestGenNeverFlipsARowToAbsentInAPartialView(t *testing.T) {
       "series_observed": 2,
       "producer": "internal/metrics.go:40",
       "emitted": "exists",
-      "tier": 1,
+      "stability": "internal",
       "store": "prometheus",
       "status": "active",
       "aggregation": "rolling",

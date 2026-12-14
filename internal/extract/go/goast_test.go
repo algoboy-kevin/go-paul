@@ -107,6 +107,56 @@ func TestExtractReadsShapeAndLabels(t *testing.T) {
 	}
 }
 
+// TestExtractNamesTheComponentThatDeclaresAFamily asserts producer_group: the
+// component is the declaring package's path relative to the tree that was read,
+// or the package's own name when the file sits at the root of that tree. Two
+// packages in one tree are two groups, which is what R3.2 compares.
+func TestExtractNamesTheComponentThatDeclaresAFamily(t *testing.T) {
+	root := t.TempDir()
+	write(t, filepath.Join(root, "metrics.go"), `package svc
+
+import "github.com/prometheus/client_golang/prometheus"
+
+var rootTotal = prometheus.NewCounter(prometheus.CounterOpts{
+	Namespace: "svc",
+	Name:      "requests_total",
+	Help:      "requests served",
+})
+`)
+	write(t, filepath.Join(root, "internal", "obs", "metrics.go"), `package obs
+
+import "github.com/prometheus/client_golang/prometheus"
+
+var obsTotal = prometheus.NewCounter(prometheus.CounterOpts{
+	Namespace: "svc",
+	Name:      "observed_total",
+	Help:      "observations read",
+})
+`)
+
+	result, err := goext.New().Extract(extractOptions(root, nil))
+	if err != nil {
+		t.Fatalf("Extract() error = %v, want nil", err)
+	}
+
+	want := map[string]string{
+		"svc_requests_total": "svc",
+		"svc_observed_total": "internal/obs",
+	}
+	if len(result.Descriptors) != len(want) {
+		t.Fatalf("descriptors = %v, want the two declarations", result.Descriptors)
+	}
+	for _, d := range result.Descriptors {
+		group, ok := want[d.Name]
+		if !ok {
+			t.Fatalf("unexpected descriptor %q", d.Name)
+		}
+		if d.ProducerGroup != group {
+			t.Fatalf("%s producer_group = %q, want %q", d.Name, d.ProducerGroup, group)
+		}
+	}
+}
+
 // TestExtractResolvesConstsAcrossFilesOfAPackage covers the case that makes a
 // literal-only reader useless: the name lives in another file of the same package.
 func TestExtractResolvesConstsAcrossFilesOfAPackage(t *testing.T) {

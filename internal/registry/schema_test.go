@@ -122,6 +122,54 @@ func TestSchemaRefusesTwoShapesAtOnce(t *testing.T) {
 	}
 }
 
+// TestSchemaRejectsAnUnknownStability keeps the committed schema honest about the
+// authored axis: the three levels are the only ones a row may carry, so a file
+// written before the generalisation (a numeric tier, a trading-book name) fails
+// validation instead of riding along.
+func TestSchemaRejectsAnUnknownStability(t *testing.T) {
+	schema := readFile(t, schemaPath(t))
+	for _, stability := range []string{`"beta"`, `"strategy"`, `0`, `2`} {
+		t.Run(stability, func(t *testing.T) {
+			body := `{
+  "schema_version": 1,
+  "view": "complete",
+  "rows": {
+    "mm_x_usd": {"type": "gauge", "labels": [], "series_observed": 1, "emitted": "exists", "status": "active", "stability": ` + stability + `}
+  }
+}`
+			defects, err := ValidateDocument(schema, []byte(body))
+			if err != nil {
+				t.Fatalf("ValidateDocument() error = %v, want nil", err)
+			}
+			if !hasDefect(defects, "rows.mm_x_usd.stability") {
+				t.Fatalf("defects = %v, want one naming rows.mm_x_usd.stability", FormatDefects(defects))
+			}
+		})
+	}
+}
+
+// TestSchemaAcceptsEveryStabilityLevel is the other half: the schema and the Go
+// constants agree, so a registry paul writes validates.
+func TestSchemaAcceptsEveryStabilityLevel(t *testing.T) {
+	schema := readFile(t, schemaPath(t))
+	for _, level := range StabilityLevels() {
+		body := `{
+  "schema_version": 1,
+  "view": "complete",
+  "rows": {
+    "mm_x_usd": {"type": "gauge", "labels": [], "series_observed": 1, "emitted": "exists", "status": "active", "stability": "` + level + `", "producer_group": "internal/obs"}
+  }
+}`
+		defects, err := ValidateDocument(schema, []byte(body))
+		if err != nil {
+			t.Fatalf("ValidateDocument() error = %v, want nil", err)
+		}
+		if len(defects) != 0 {
+			t.Fatalf("stability %q: defects = %s, want none", level, FormatDefects(defects))
+		}
+	}
+}
+
 // TestSchemaRefusesAKeywordItCannotCheck keeps the validator honest: a schema that
 // grows a construct nobody implements must fail loudly instead of checking nothing.
 func TestSchemaRefusesAKeywordItCannotCheck(t *testing.T) {

@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-func tier(n int) *int { return &n }
+// These tests pin the merge rule: what gen rewrites, what it must never touch.
 
 // TestMergeRewritesTheGeneratedHalf asserts R1.1: for a series that exists, the
 // row's name, type, unit, labels, observed cardinality and producer come from this
@@ -24,7 +24,7 @@ func TestMergeRewritesTheGeneratedHalf(t *testing.T) {
 				SeriesObserved: 99,
 				Producer:       "internal/old.go:1",
 				Emitted:        EmittedAbsent,
-				Tier:           tier(1),
+				Stability:      StabilityInternal,
 				Status:         StatusActive,
 			},
 		},
@@ -59,7 +59,7 @@ func TestMergeRewritesTheGeneratedHalf(t *testing.T) {
 		SeriesObserved: 2,
 		Producer:       "internal/metrics.go:19",
 		Emitted:        EmittedExists,
-		Tier:           tier(1),
+		Stability:      StabilityInternal,
 		Status:         StatusActive,
 	}
 	if !reflect.DeepEqual(row, want) {
@@ -78,7 +78,7 @@ func TestMergePreservesTheAuthoredHalf(t *testing.T) {
 			name: "fully authored metric row",
 			row: Row{
 				Type: "counter", Labels: []string{}, Emitted: EmittedAbsent,
-				Tier: tier(0), Store: StorePrometheus,
+				Stability: StabilityPublic, Store: StorePrometheus,
 				Definition: "count of fills acknowledged by the venue",
 				Consumer:   "the core execution panel", Owner: "kevin",
 				Status: StatusActive, Aggregation: "cumulative",
@@ -89,7 +89,7 @@ func TestMergePreservesTheAuthoredHalf(t *testing.T) {
 			name: "idle row that first emits on the next session",
 			row: Row{
 				Type: "gauge", Labels: []string{}, Emitted: EmittedAbsent,
-				Tier: tier(2), Store: StorePrometheus,
+				Stability: StabilityExperimental, Store: StorePrometheus,
 				Definition: "shadow pick rate", Consumer: "strategy review", Owner: "kevin",
 				Status: StatusIdle, Aggregation: "rolling", Window: "1h",
 			},
@@ -98,7 +98,7 @@ func TestMergePreservesTheAuthoredHalf(t *testing.T) {
 			name: "deprecated row with a definition full of maths",
 			row: Row{
 				Type: "gauge", Labels: []string{}, Emitted: EmittedAbsent,
-				Tier: tier(1), Store: StorePrometheus,
+				Stability: StabilityInternal, Store: StorePrometheus,
 				Definition: "sum(abs(q_i * mid_i)) / max(sum(abs(q_i)), x_eff)",
 				Consumer:   "the portfolio dashboard", Owner: "kevin",
 				Status: StatusDeprecated, Aggregation: "instant",
@@ -129,7 +129,7 @@ func TestMergePreservesTheAuthoredHalf(t *testing.T) {
 // preservation cannot pass by accident because a generated field happened to match.
 func authoredHalf(r Row) Row {
 	return Row{
-		Tier:             r.Tier,
+		Stability:        r.Stability,
 		Store:            r.Store,
 		Definition:       r.Definition,
 		Consumer:         r.Consumer,
@@ -236,7 +236,7 @@ func TestMergeWritesAVectorThatNeverObservedAsAbsentNotDead(t *testing.T) {
 		previous := Registry{SchemaVersion: SchemaVersion, View: ViewComplete, Rows: map[string]Row{
 			"mm_quote_usd": {
 				Type: "gauge", Labels: []string{"symbol", "side"}, Emitted: EmittedAbsent,
-				Tier: tier(1), Status: StatusIdle, Aggregation: "instant",
+				Stability: StabilityInternal, Status: StatusIdle, Aggregation: "instant",
 			},
 		}}
 		got, err := Merge(previous, Input{View: ViewComplete, Descriptors: []Descriptor{vector}})
@@ -281,7 +281,7 @@ func TestMergeWritesANewRowAsAbsentProposed(t *testing.T) {
 	if row.Emitted != EmittedAbsent || row.Status != StatusProposed {
 		t.Fatalf("row = %+v, want emitted %q status %q", row, EmittedAbsent, StatusProposed)
 	}
-	if row.Tier != nil || row.Definition != "" || row.Consumer != "" || row.Owner != "" {
+	if row.Stability != "" || row.Definition != "" || row.Consumer != "" || row.Owner != "" {
 		t.Fatalf("row = %+v, want no authored half invented", row)
 	}
 }
@@ -357,11 +357,114 @@ func TestMergePartialViewRejectsAnUnobservedDescriptor(t *testing.T) {
 	}
 }
 
+// TestMergeCopiesTheProducerGroupFromTheDescriptor asserts the generated group:
+// the component that declares a family is provenance and comes from this run's
+// source, not from what the file said before (R1.1's rule, on the new field).
+func TestMergeCopiesTheProducerGroupFromTheDescriptor(t *testing.T) {
+	previous := Registry{SchemaVersion: SchemaVersion, View: ViewComplete, Rows: map[string]Row{
+		"mm_fills_total": {
+			Type: "counter", Labels: []string{}, Emitted: EmittedExists, Status: StatusActive,
+			Producer: "internal/old.go:1", ProducerGroup: "internal/retired",
+			Stability: StabilityPublic,
+		},
+	}}
+	got, err := Merge(previous, Input{
+		View: ViewComplete,
+		Descriptors: []Descriptor{{
+			Name: "mm_fills_total", Type: "counter",
+			Producer: "internal/obs/metrics.go:41", ProducerGroup: "internal/obs",
+		}},
+		Observations: []Observation{{Family: "mm_fills_total", Type: "counter", Series: 1}},
+	})
+	if err != nil {
+		t.Fatalf("Merge() error = %v, want nil", err)
+	}
+	row := got.Rows["mm_fills_total"]
+	if row.ProducerGroup != "internal/obs" {
+		t.Fatalf("producer_group = %q, want %q from this run's descriptor", row.ProducerGroup, "internal/obs")
+	}
+	if row.Stability != StabilityPublic {
+		t.Fatalf("stability = %q, want the authored value untouched", row.Stability)
+	}
+}
+
+// TestMergeLeavesTheProducerGroupEmptyForAFamilyOnlyTheExpositionKnows is the
+// other half of the rule: a scraper cannot know which component declares a
+// family, so the group stays empty instead of being invented.
+func TestMergeLeavesTheProducerGroupEmptyForAFamilyOnlyTheExpositionKnows(t *testing.T) {
+	tests := []struct {
+		name string
+		in   Input
+	}{
+		{
+			name: "a complete view of a family nothing in the tree declares",
+			in: Input{
+				View:         ViewComplete,
+				Observations: []Observation{{Family: "go_goroutines", Type: "gauge", Series: 1}},
+			},
+		},
+		{
+			name: "an exposition-only run",
+			in: Input{
+				View:         ViewPartial,
+				Observations: []Observation{{Family: "go_goroutines", Type: "gauge", Series: 1}},
+			},
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := Merge(New(), tc.in)
+			if err != nil {
+				t.Fatalf("Merge() error = %v, want nil", err)
+			}
+			row := got.Rows["go_goroutines"]
+			if row.ProducerGroup != "" {
+				t.Fatalf("producer_group = %q, want empty: the exposition cannot name the component", row.ProducerGroup)
+			}
+			if row.Producer != "" {
+				t.Fatalf("producer = %q, want empty: the exposition cannot name the file", row.Producer)
+			}
+		})
+	}
+}
+
+// TestMergeNeverWritesStability asserts the authored promise is not a generated
+// field: a family gen has just discovered carries no stability at all, and one a
+// human authored keeps exactly what they wrote.
+func TestMergeNeverWritesStability(t *testing.T) {
+	previous := Registry{SchemaVersion: SchemaVersion, View: ViewComplete, Rows: map[string]Row{
+		"mm_health_ratio": {
+			Type: "gauge", Labels: []string{}, Emitted: EmittedExists,
+			Stability: StabilityInternal, Status: StatusActive,
+		},
+	}}
+	got, err := Merge(previous, Input{
+		View: ViewComplete,
+		Descriptors: []Descriptor{
+			{Name: "mm_health_ratio", Type: "gauge", ProducerGroup: "internal/obs"},
+			{Name: "mm_new_total", Type: "counter", ProducerGroup: "internal/obs"},
+		},
+		Observations: []Observation{
+			{Family: "mm_health_ratio", Type: "gauge", Series: 1},
+			{Family: "mm_new_total", Type: "counter", Series: 2},
+		},
+	})
+	if err != nil {
+		t.Fatalf("Merge() error = %v, want nil", err)
+	}
+	if level := got.Rows["mm_health_ratio"].Stability; level != StabilityInternal {
+		t.Fatalf("stability = %q, want the authored %q untouched", level, StabilityInternal)
+	}
+	if level := got.Rows["mm_new_total"].Stability; level != "" {
+		t.Fatalf("stability = %q on a row nobody authored, want empty: gen must not decide a promise", level)
+	}
+}
+
 // TestMergePreservesEventRows asserts the third group: an event row is preserved
 // whole, because the Prometheus exposition cannot speak about an event.
 func TestMergePreservesEventRows(t *testing.T) {
 	fill := Row{
-		Tier: tier(0), Store: StoreParquet,
+		Stability: StabilityPublic, Store: StoreParquet,
 		Definition: "one fill acknowledged by a venue",
 		Consumer:   "the execution review", Owner: "kevin",
 		Status: StatusActive, Aggregation: "instant",
