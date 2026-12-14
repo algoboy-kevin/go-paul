@@ -10,7 +10,7 @@ written once.
 
 `paul` closes it with one committed artifact — the **registry** — and one check that compares it against reality. It is
 not tied to one store or one industry: it is scored against seven unrelated domains in
-[.paul/docs/supporting/DOC2-use-cases.md](.paul/docs/supporting/DOC2-use-cases.md).
+[docs/supporting/DOC2-use-cases.md](docs/supporting/DOC2-use-cases.md).
 
 ## Shape, store and locator
 
@@ -24,7 +24,7 @@ Three questions, three fields, deliberately kept apart — conflating them is wh
 
 The shape decides the contract — a `series` carries a type, a unit and labels; a `fact` carries an envelope and typed
 promoted columns; a `snapshot` carries columns — wherever it lives. The store is a deployment choice. See
-[.paul/docs/supporting/DOC3-the-store-model.md](.paul/docs/supporting/DOC3-the-store-model.md).
+[docs/supporting/DOC3-the-store-model.md](docs/supporting/DOC3-the-store-model.md).
 
 ## The registry
 
@@ -64,14 +64,14 @@ and would have meant nothing in the other six use cases.
 paul gen --evidence prometheus=./metrics.txt     build or refresh the registry from code and evidence
 paul check                                       conformance: drift, stability, units, cardinality, dead rows
 paul check --diff <rev>                          the ratchet: only violations this change introduces
-paul report                                      regenerate .paul/docs/INVENTORY.md and EVENTS.md
+paul report                                      regenerate docs/INVENTORY.md and EVENTS.md
 paul inventory --json --by-store                 the registry as JSON, and what exists in which store
 paul diff <revA> [<revB>]                        what appeared, vanished, changed unit, type or stability
 ```
 
 ## Status
 
-Pre-release, in active development on `wave/1-v0.1.0`. Read [.paul/docs/PRD.md](.paul/docs/PRD.md) for what it is meant
+Pre-release, in active development on `wave/1-v0.1.0`. Read [docs/PRD.md](docs/PRD.md) for what it is meant
 to become, and [CONTRIBUTING.md](CONTRIBUTING.md) before opening a pull request.
 
 ## Install

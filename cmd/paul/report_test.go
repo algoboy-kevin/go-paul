@@ -93,9 +93,9 @@ func TestReportKeepsTheCommittedDocumentsCurrent(t *testing.T) {
 	}
 	for _, name := range []string{"INVENTORY.md", "EVENTS.md"} {
 		got := mustRead(t, filepath.Join(docs, name))
-		want := mustRead(t, filepath.Join(root, ".paul", "docs", name))
+		want := mustRead(t, filepath.Join(root, "docs", name))
 		if !bytes.Equal(got, want) {
-			t.Fatalf(".paul/docs/%s is stale: run `paul report` and commit the result:\n--- got ---\n%s\n--- committed ---\n%s",
+			t.Fatalf("docs/%s is stale: run `paul report` and commit the result:\n--- got ---\n%s\n--- committed ---\n%s",
 				name, got, want)
 		}
 	}

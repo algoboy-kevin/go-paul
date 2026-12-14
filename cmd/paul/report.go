@@ -53,7 +53,7 @@ regenerated report is either a no-op or a reviewable diff (R6.2).`,
 	flags := cmd.Flags()
 	flags.StringVar(&opts.registryPath, "registry", filepath.Join(".paul", "registry.json"), "registry file to render")
 	flags.StringVar(&opts.rulesPath, "rules", filepath.Join(".paul", "rules.yaml"), "rule set that names the fact envelope EVENTS.md renders")
-	flags.StringVar(&opts.docsDir, "docs", filepath.Join(".paul", "docs"), "directory the two documents are written to")
+	flags.StringVar(&opts.docsDir, "docs", "docs", "directory the two documents are written to (default: the repository's docs/ root)")
 	return cmd
 }
 

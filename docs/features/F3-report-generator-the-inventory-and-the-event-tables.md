@@ -14,7 +14,7 @@ body: ""
 
 ## Outcome
 
-`paul report` renders the human tables into `.paul/docs/`: `INVENTORY.md` (every metric, in one section per stability
+`paul report` renders the human tables into `docs/`: `INVENTORY.md` (every metric, in one section per stability
 level) and `EVENTS.md` (the envelope and the type registry). Sections are named after the promise (`public`, `internal`,
 `experimental`), never after a domain's layers — a `CORE.md` is meaningless to a CRM and a `STRATEGY.md` to a game.
 

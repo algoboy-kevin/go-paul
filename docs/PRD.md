@@ -27,7 +27,7 @@ Three failures follow, and all three are silent:
    not, and the failure is memory exhaustion an hour after a deploy.
 
 None of these is caught by tests, because a test proves what the code does, not what the telemetry promises. None is
-specific to one industry: `.paul/docs/supporting/DOC2-use-cases.md` holds seven unrelated domains — trading, CRM, social
+specific to one industry: `docs/supporting/DOC2-use-cases.md` holds seven unrelated domains — trading, CRM, social
 feed, multiplayer games, payments, IoT, batch pipelines — and the model below has to fit all seven with no field, rule or
 word invented for any of them.
 

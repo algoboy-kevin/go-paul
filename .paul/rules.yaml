@@ -3,7 +3,7 @@
 #
 # Every default below is domain-free on purpose. A rule that needs a word only one
 # project uses belongs in that project's copy of this file, not in paul
-# (see .paul/docs/supporting/DOC2-use-cases.md).
+# (see docs/supporting/DOC2-use-cases.md).
 version: 1
 
 naming:

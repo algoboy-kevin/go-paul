@@ -109,7 +109,7 @@ jobs:
         # not re-rendered must fail here rather than rot in the tree.
         run: |
           "$RUNNER_TEMP/paul" report
-          git diff --exit-code -- .paul/docs/INVENTORY.md .paul/docs/EVENTS.md
+          git diff --exit-code -- docs/INVENTORY.md docs/EVENTS.md
 
       - name: the seven contract fixtures still parse
         # The model is scored against seven unrelated domains (DOC4). A schema
