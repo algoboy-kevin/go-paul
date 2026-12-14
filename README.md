@@ -69,16 +69,49 @@ paul inventory --json --by-store                 the registry as JSON, and what 
 paul diff <revA> [<revB>]                        what appeared, vanished, changed unit, type or stability
 ```
 
+## Continuous integration
+
+`.github/workflows/gates.yml` runs four jobs on every pull request:
+
+| job | what it enforces |
+|---|---|
+| `documents, gofmt, vet, build, tests` | `gofmt -l .` prints nothing, `go vet`, `CGO_ENABLED=0 go build`, `go test`, `actionlint` on the workflows, `bash -n` on `scripts/*.sh`, `david validate` and `david check` (0 errors **and** 0 warnings) |
+| `paul self-check, report freshness, contract fixtures` | builds `./cmd/paul` and uses it: `paul check` over the committed catalog, `paul report` then `git diff --exit-code` on the generated documents, and `paul inventory --json` over all seven `testdata/contracts/` fixtures |
+| `tests under the race detector` | `go test -race ./...` |
+| `wave acceptance (david gate --phase)` | only on a pull request whose base is `development`: the head must be `wave/*`, the phase is read off the branch name (`wave/N-vX.Y.Z`), and `david gate --phase` must accept |
+
+The local equivalent is one command:
+
+```
+make check        # gofmt, vet, build, go test -race, david validate, david check
+```
+
+Two rules the workflow encodes, both deliberate:
+
+- **Only a `wave/*` branch may merge into `development`.** A task branch keeps the code gates but gets no release
+  verdict, because a single card is supposed to be incomplete until the wave is whole.
+- **A stale document fails the build.** `paul report` is generated from the registry, so a registry change that nobody
+  re-rendered fails the diff step instead of rotting in the tree.
+
+`main` requires those checks with a strict status check, admins included, and no force-push or deletion. The wave
+acceptance job is deliberately not required, so a skipped job cannot block a release pull request.
+
 ## Status
 
-Pre-release, in active development on `wave/1-v0.1.0`. Read [docs/PRD.md](docs/PRD.md) for what it is meant
-to become, and [CONTRIBUTING.md](CONTRIBUTING.md) before opening a pull request.
+`v0.1.0`. Read [docs/PRD.md](docs/PRD.md) for what it is meant to become, and [CONTRIBUTING.md](CONTRIBUTING.md) for
+the branch, gate and review rules.
 
 ## Install
 
 ```
-go install github.com/algoboy-kevin/go-paul/cmd/paul@latest
+go install github.com/algoboy-kevin/go-paul/cmd/paul@v0.1.0    # pinned
+go install github.com/algoboy-kevin/go-paul/cmd/paul@latest    # newest
+paul version
 ```
+
+Release archives (`paul_<version>_<os>_<arch>.tar.gz` plus `checksums.txt`) are built by `scripts/release.sh` through
+[GoReleaser](https://goreleaser.com): static binaries for macOS and Linux on arm64 and amd64, with the version stamped
+into `paul version`. `make snapshot` builds all four targets locally without a tag.
 
 ## Licence
 
