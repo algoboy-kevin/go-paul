@@ -140,9 +140,13 @@ jobs:
           cache: true
 
       - name: the head must be a wave branch and must name a phase
+        # head_ref arrives through the environment, never interpolated into the
+        # script: a branch name is attacker-controlled text.
+        env:
+          HEAD_REF: ${{ github.head_ref }}
         run: |
           set -euo pipefail
-          head_ref="${{ github.head_ref }}"
+          head_ref="$HEAD_REF"
           case "$head_ref" in
             wave/*) ;;
             *)
