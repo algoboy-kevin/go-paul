@@ -187,8 +187,16 @@ The CRM's `webhook_delivery_failures_total` is scraped by Prometheus **and** exp
 `authorisations` fact is a Postgres table **and** a Parquet copy. A single `store` + `locator` pair cannot say that, and
 "where does this live?" is the data engineer's question.
 
-**Change: `sources: [ {store, locator, role, …} ]`** — one entry per physical home, `role` ∈ `primary` | `replica`. The
-verdict is per source. Row verdict = worst verdict among `primary` sources.
+**Change: `sources: [ {store, locator, role, …} ]`** — one entry per physical home, `role` ∈ `primary` | `replica`, with
+two constraints that make the rest well-defined:
+
+- **exactly one `primary` source per row.** With two, `gen` has no single locator to write to and "the row verdict" is
+  ambiguous. A data point has one authoritative home and any number of copies.
+- **every source of a row shares the row's `shape`.** A stream and a snapshot of the same fact are two data points, not
+  one row with two shapes; without this rule nothing downstream can tell which it is reading.
+
+The verdict is per source (`verified` / `declared` / `missing`); the row verdict is the primary's verdict, and a replica
+that is `missing` is a finding about the copy, not about the data point.
 
 ### 2.2 Physical facts belong to the source, not the row
 
@@ -203,6 +211,12 @@ It is currently a free-text expression (`shards(4) * methods(6) = 24`). No check
 become documentation, which is exactly what the tool exists to replace.
 
 **Change:** `cardinality_bound` is an **integer**, and an optional `cardinality_note` holds the expression for humans.
+No evaluator: an expression small enough to be honest is small enough to be written as a number, and an integer can grow
+into an object later without a migration.
+
+The integer is only worth having if `check` **fails when `series_observed > cardinality_bound`, per source**. That
+comparison is the whole reason the field exists — §1.4 (a per-match family nobody deleted) and §1.6 (a version label that
+is really a hash) both depend on it, and without the rule the bound is decoration with a number in it.
 
 ### 2.4 Sampling is a first-class property, and an unchecked one is false comfort
 
@@ -248,6 +262,23 @@ vocabulary with extra fields bolted on.
 
 ---
 
+### 2.8 `unit` has the same problem `type` had, and a row-level one is not enough
+
+§2.2's rule was "physical facts belong to the source". `unit` was exempted from that rule, and it fits neither side
+cleanly: it is semantic, but the same business quantity is stored in two scales. §1.5 already shows it — a settlement
+gauge in **major** currency units beside an authorisation table whose `amount_minor` is in **minor** units. A replica
+written in minor units under a row whose `unit` says major is off by 100 with a clean `check` pass, and §1.5's stated trap
+is precisely that unit mismatch.
+
+| option | how | cost |
+|---|---|---|
+| **A. `unit` moves into every source** | each physical home declares its own unit | no canonical answer to "what is this number"; the row stops having a meaning |
+| **B. `unit` stays canonical on the row, `sources[].unit_scale` declares the physical multiplier** | default `1`; a replica in minor units declares `unit_scale: 100` | one more field per source |
+
+**Recommendation: B.** The row keeps one semantic truth (`unit: major_currency_units`) and a physical difference between
+homes is *stated* rather than hidden — which is also what a reader of the Parquet copy needs in order to divide by 100.
+Option A pushes the ambiguity into every consumer that aggregates across homes; B confines it to one number per source.
+
 ### 2.7 The tape must cite the registry revision it was produced under
 
 `gen` already writes `.paul/registry.stamp.json` with `git_sha`, `registry_sha256` and `exposition_sha256` (F1). That
@@ -275,7 +306,9 @@ So: the run manifest carries `registry_sha256`. That is a contract on the produc
    write, so the matrix is uniform.*
 5. **Run manifests record `registry_sha256` (§2.7).** Without it a tape has no contract version, and the whole point of
    the stamp is lost at the boundary. *Recommendation: adopt — a producer-side requirement, not a registry field.*
-6. **Environment (prod/staging) coordinates.** Not in scope, and the most likely next change: a staging Prometheus and a
+6. **`unit` per source: option A or B in §2.8?** *Recommendation: B — canonical `unit` on the row, `sources[].unit_scale`
+   for a physical difference.* This axis was missing from the first three drafts; it is cheap now and a migration later.
+7. **Environment (prod/staging) coordinates.** Not in scope, and the most likely next change: a staging Prometheus and a
    prod one hold the same series with different locators. *Recommendation: keep `locator` environment-agnostic (no
    hostnames, no db instance names) and leave the door open.*
 
@@ -288,6 +321,9 @@ Named honestly, so nobody is surprised:
 - **retention windows** — payments needs `retention: 7y`; if a second domain needs it enforced, it becomes a checked
   field rather than a note;
 - **lineage** — "which job produced this table" is the next question after "where does it live", and no field covers it.
+
+`unit` per source (§2.8) was on none of these lists and is now decision 6 — found by a reviewer, not by me. That is the
+argument for a review round instead of more drafting.
 
 If any of these lands, the schema changes again. That is the cost of not having written the seven contracts first, and
 the reason this document now exists before PD-6 is unblocked.
