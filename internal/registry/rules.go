@@ -84,7 +84,11 @@ type DynamicName struct {
 
 	// Family is the full metric family name, exactly as it appears in the
 	// exposition (namespace and subsystem already joined): paul uses it as
-	// written and never prefixes it.
+	// written and never prefixes it. The one other value it may take is the
+	// literal word `dynamic` (FamilyDynamic), which hands the family names to the
+	// evidence: paul emits no row for that site and attributes the families the
+	// exposition reports to it instead of inventing one a human would have to
+	// unlearn later.
 	Family string `yaml:"family"`
 
 	// Labels is the label set this family carries, when the author knows it.
@@ -108,6 +112,23 @@ type DynamicName struct {
 // state the set: `labels: dynamic` says the label names come from the profile that
 // supplies the family name, so only an evidence observation can report them.
 const LabelSetDynamic = "dynamic"
+
+// FamilyDynamic is the one word a `family:` value may be when nobody can state the
+// family names either: `family: dynamic` says the construction builds a family set
+// only the evidence can name, so paul emits no row for the site and attributes the
+// families the store reports to it.
+//
+// It is the same word `labels:` uses, on purpose: both say "the runtime profile
+// decides this, the artefact states it". An entry that writes a family name paul
+// cannot prove is worse than no entry — the registry then carries a name nobody can
+// check, and a reader has no way to tell it from a name paul read.
+const FamilyDynamic = "dynamic"
+
+// DefersFamily reports whether this entry hands the family names to the evidence.
+// A deferred entry names no family, so nothing it produces can be a row paul
+// invented: the row is written only when an artefact reports the family, and it
+// carries the site as its provenance.
+func (d DynamicName) DefersFamily() bool { return d.Family == FamilyDynamic }
 
 // DynamicLabels is one entry's `labels:` value: the label set the construction
 // uses, or the word `dynamic` saying that only evidence can state it.
@@ -283,10 +304,10 @@ func validateDynamicNames(path string, entries []DynamicName) error {
 			return fmt.Errorf("registry: %s: %s: line is %d: write the 1-based line of the expression that builds the name", path, where, entry.Line)
 		}
 		if strings.TrimSpace(entry.Family) == "" {
-			return fmt.Errorf("registry: %s: %s: family is empty: write the metric name paul could not read, as the exposition shows it (mm_exposure_usd)", path, where)
+			return fmt.Errorf("registry: %s: %s: family is empty: write the metric name paul could not read, as the exposition shows it (mm_exposure_usd), or the word %s when the evidence names it and nobody can", path, where, FamilyDynamic)
 		}
-		if !metricName.MatchString(entry.Family) {
-			return fmt.Errorf("registry: %s: %s: family %q is not a metric name: use letters, digits, underscores and colons (mm_exposure_usd)", path, where, entry.Family)
+		if !entry.DefersFamily() && !metricName.MatchString(entry.Family) {
+			return fmt.Errorf("registry: %s: %s: family %q is not a metric name: use letters, digits, underscores and colons (mm_exposure_usd), or the word %s when the evidence names the family", path, where, entry.Family, FamilyDynamic)
 		}
 		if strings.TrimSpace(entry.Why) == "" {
 			return fmt.Errorf("registry: %s: %s: why is empty: one line saying why this name cannot be read statically, or the exemption is a comment nobody can review", path, where)

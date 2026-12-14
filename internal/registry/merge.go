@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"sort"
+	"strings"
 	"time"
 )
 
@@ -25,6 +26,14 @@ type Descriptor struct {
 	Labels        []string
 	Producer      string
 	ProducerGroup string
+
+	// Deferred marks a naming.dynamic_names site whose family set the author left
+	// to the evidence (`family: dynamic`). A deferred descriptor names no family:
+	// Name is empty, Producer is the site, and the merge attributes every evidence
+	// family of that store no declaration claims to it — as its own descriptor,
+	// with producer hand:<site>. It is a site, not a data point, so it never
+	// becomes a row by itself.
+	Deferred bool
 }
 
 // Observation is what one store's evidence says about one data point: how many
@@ -77,6 +86,20 @@ type Input struct {
 	// store in this list was looked at; a store absent from it stays declared,
 	// never missing, because silence from an adapter nobody ran is not evidence.
 	Evidence []Evidence
+
+	// Stats, when not nil, receives what this run decided by attribution rather
+	// than by a declaration. gen prints it, because a family the evidence named is
+	// a row nobody wrote down and a count that grows unprinted is a count nobody
+	// reviews.
+	Stats *MergeStats
+}
+
+// MergeStats is what one merge had to decide without a declaration.
+type MergeStats struct {
+	// AttributedFamilies is how many evidence families this run attributed to a
+	// deferred site (`family: dynamic`): families whose names came from the
+	// artefact because no declaration could state them.
+	AttributedFamilies int
 }
 
 // runFacts is what one run has to say about one row: the declarations and the
@@ -111,8 +134,26 @@ func Merge(prev Registry, in Input) (Registry, error) {
 		return Registry{}, fmt.Errorf("registry: unknown view %q: a run is either complete (source plus evidence) or partial (evidence only)", in.View)
 	}
 
+	// A deferred site is a descriptor without a family: it is the one shape where
+	// the merge, not the extractor, learns the names — from the evidence. It is
+	// kept apart so that the row model never sees a nameless declaration.
 	declared := make(map[string]Descriptor, len(in.Descriptors))
+	descriptors := make([]Descriptor, 0, len(in.Descriptors))
+	var deferred []Descriptor
 	for _, d := range in.Descriptors {
+		if d.Deferred {
+			if d.Name != "" {
+				return Registry{}, fmt.Errorf("registry: the deferred site %s names the family %q: a `family: dynamic` entry hands the names to the evidence and names none itself", d.Producer, d.Name)
+			}
+			if d.Store == "" {
+				return Registry{}, fmt.Errorf("registry: the deferred site %s has no store: an extractor must say which store its declaration writes to", d.Producer)
+			}
+			if d.Producer == "" {
+				return Registry{}, errors.New("registry: a deferred site has no position: the site is the only provenance an attributed family gets, so it must name file:line")
+			}
+			deferred = append(deferred, d)
+			continue
+		}
 		if d.Name == "" {
 			return Registry{}, errors.New("registry: a descriptor has no name: an extractor must resolve every metric name before the merge")
 		}
@@ -124,6 +165,7 @@ func Merge(prev Registry, in Input) (Registry, error) {
 			return Registry{}, fmt.Errorf("registry: %s is declared twice with different types (%q and %q): one family has one type", d.Name, first.Type, d.Type)
 		}
 		declared[key] = d
+		descriptors = append(descriptors, d)
 	}
 
 	observed := make(map[string]Observation, len(in.Observations))
@@ -177,6 +219,17 @@ func Merge(prev Registry, in Input) (Registry, error) {
 		return family
 	}
 
+	// The families the evidence names and no declaration states: only a deferred
+	// site can account for them, and only when it is the one site of that store.
+	attributed, err := attributeDeferred(in.View, deferred, declared, observed)
+	if err != nil {
+		return Registry{}, err
+	}
+	descriptors = append(descriptors, attributed...)
+	if in.Stats != nil {
+		in.Stats.AttributedFamilies = len(attributed)
+	}
+
 	facts := map[string]*runFacts{}
 	rowFor := func(store, family string) *runFacts {
 		name := route(store, family)
@@ -185,7 +238,7 @@ func Merge(prev Registry, in Input) (Registry, error) {
 		}
 		return facts[name]
 	}
-	for _, d := range in.Descriptors {
+	for _, d := range descriptors {
 		f := rowFor(d.Store, d.Name)
 		f.descriptors = append(f.descriptors, d)
 	}
@@ -232,6 +285,84 @@ func Merge(prev Registry, in Input) (Registry, error) {
 			row.Status = StatusProposed
 		}
 		out.Rows[name] = row
+	}
+	return out, nil
+}
+
+// attributeDeferred turns a deferred site into the rows the evidence names.
+//
+// A `family: dynamic` entry says "this construction builds a family set only the
+// artefact can name", so the evidence is the only source of the names. Every
+// observed family of that store that no declaration claims is attributed to the
+// site, and each becomes its own descriptor with producer hand:<site> — the shape
+// an authored family already has, so a reader of the committed registry cannot
+// mistake it for a name paul read.
+//
+// Two deferred sites for one store are refused rather than resolved: the evidence
+// says a family exists, never which construction built it, and picking one would
+// pin a name under a site that does not build it. A site the evidence gives nothing
+// to is refused as well, in a complete view: an exemption that outlived its code is
+// a comment nobody can review, and so is an entry whose families all carry a
+// declaration.
+func attributeDeferred(view View, deferred []Descriptor, declared map[string]Descriptor, observed map[string]Observation) ([]Descriptor, error) {
+	if len(deferred) == 0 {
+		return nil, nil
+	}
+	byStore := make(map[string][]Descriptor, len(deferred))
+	stores := make([]string, 0, len(deferred))
+	for _, site := range deferred {
+		if _, seen := byStore[site.Store]; !seen {
+			stores = append(stores, site.Store)
+		}
+		byStore[site.Store] = append(byStore[site.Store], site)
+	}
+	sort.Strings(stores)
+
+	var out []Descriptor
+	for _, store := range stores {
+		sites := byStore[store]
+		if len(sites) > 1 {
+			positions := make([]string, 0, len(sites))
+			for _, site := range sites {
+				positions = append(positions, site.Producer)
+			}
+			sort.Strings(positions)
+			return nil, fmt.Errorf("registry: %d naming.dynamic_names entries defer their families to the evidence for the %s store (%s): the evidence says a family exists and never which construction built it, so paul attributes none of them — state the family each site builds, or keep one deferred entry per store",
+				len(sites), store, strings.Join(positions, ", "))
+		}
+		site := sites[0]
+		families := make([]string, 0, len(observed))
+		for _, o := range observed {
+			if o.Store != store {
+				continue
+			}
+			families = append(families, o.Family)
+		}
+		sort.Strings(families)
+		attributed := 0
+		for _, family := range families {
+			if _, claimed := declared[familyKey(store, family)]; claimed {
+				// A parsed declaration or another dynamic_names entry names this
+				// family: it belongs to that declaration, not to the site.
+				continue
+			}
+			out = append(out, Descriptor{
+				Store:         store,
+				Name:          family,
+				Type:          site.Type,
+				Unit:          site.Unit,
+				Producer:      HandPrefix + site.Producer,
+				ProducerGroup: site.ProducerGroup,
+				// No Labels: the row's set is the evidence's, and merge writes
+				// it from the observation. A descriptor that stated one here
+				// would be paul inventing the set it just deferred.
+			})
+			attributed++
+		}
+		if attributed == 0 && view == ViewComplete {
+			return nil, fmt.Errorf("registry: the naming.dynamic_names entry at %s defers its families to the evidence, and no family in this run's %s evidence is unclaimed: every one the site could name is already declared elsewhere, or the evidence shows none — state the family the construction builds, or remove the entry; an exemption that names nothing is a comment nobody can review",
+				site.Producer, store)
+		}
 	}
 	return out, nil
 }

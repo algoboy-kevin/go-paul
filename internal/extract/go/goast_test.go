@@ -911,3 +911,129 @@ func TestExtractStillRefusesALabelListAnEntryDidNotState(t *testing.T) {
 		t.Fatalf("unresolved = %+v, want one item that says %q", unresolved.Items, want)
 	}
 }
+
+// familyDynamicFixture is the tree whose NewDesc builds its family names from the
+// profile, so a `family: dynamic` entry is the only thing that can catalogue it.
+const familyDynamicFixture = "family-dynamic"
+
+// familyDynamicLine is the NewDesc line the entry points at, asserted in each test
+// below so a fixture edit cannot turn this into a tautology.
+const familyDynamicLine = 31
+
+func familyDynamicEntries() []registry.DynamicName {
+	return []registry.DynamicName{{
+		File:   "metrics.go",
+		Line:   familyDynamicLine,
+		Family: registry.FamilyDynamic,
+		Why:    "the profile supplies the family name at run time",
+	}}
+}
+
+// TestExtractDefersTheFamilySetToTheEvidence is the extractor half of `family:
+// dynamic`: the site contributes no family and no row, it contributes a site the
+// merge can attribute evidence to, and the static declaration beside it is
+// untouched.
+func TestExtractDefersTheFamilySetToTheEvidence(t *testing.T) {
+	fixture := filepath.Join(repoRoot(t), "testdata", familyDynamicFixture)
+	mustLine(t, filepath.Join(fixture, "metrics.go"), familyDynamicLine, `prometheus.NewDesc(p.name, "Profile series.", p.labels, nil)`)
+	mustLine(t, filepath.Join(fixture, "metrics.go"), 12, `prometheus.NewCounter(`)
+
+	result, err := goext.New().WithDynamicNames(familyDynamicEntries()).Extract(extractOptions(fixture, nil))
+	if err != nil {
+		t.Fatalf("Extract() error = %v, want nil with the position deferred", err)
+	}
+
+	var families, sites int
+	for _, d := range result.Descriptors {
+		if d.Deferred {
+			sites++
+			if d.Name != "" {
+				t.Fatalf("deferred site = %+v, want no family: a site names nothing, so merge cannot mistake it for a row", d)
+			}
+			if d.Producer != "metrics.go:31" {
+				t.Fatalf("deferred site producer = %q, want metrics.go:31 (the line the entry names)", d.Producer)
+			}
+			if d.Type != "untyped" {
+				t.Fatalf("deferred site type = %q, want untyped (NewDesc declares none)", d.Type)
+			}
+			if d.ProducerGroup != "familydynamic" {
+				t.Fatalf("deferred site group = %q, want familydynamic", d.ProducerGroup)
+			}
+			// The hand: prefix marks a name a human vouched for. A deferred site
+			// names none, so it must not wear it before the evidence does.
+			if registry.IsHandProducer(d.Producer) {
+				t.Fatalf("deferred site producer = %q, want no hand: prefix", d.Producer)
+			}
+			continue
+		}
+		families++
+		if d.Name != "fdyn_latched_total" || d.Producer != "metrics.go:12" {
+			t.Fatalf("descriptor = %+v, want the one static declaration untouched", d)
+		}
+	}
+	if families != 1 || sites != 1 {
+		t.Fatalf("descriptors = %+v, want one family and one deferred site", result.Descriptors)
+	}
+}
+
+// TestExtractRefusesADeferredEntryBesideANamedOne covers the one contradiction an
+// operator can write at a single position: the site defers its families and names
+// one too. Paul refuses rather than reading it as "this name, plus whatever the
+// evidence says".
+func TestExtractRefusesADeferredEntryBesideANamedOne(t *testing.T) {
+	fixture := filepath.Join(repoRoot(t), "testdata", familyDynamicFixture)
+	entries := append(familyDynamicEntries(), registry.DynamicName{
+		File:   "metrics.go",
+		Line:   familyDynamicLine,
+		Family: "fdyn_edge_bps",
+		Why:    "and this one is named",
+	})
+
+	_, err := goext.New().WithDynamicNames(entries).Extract(extractOptions(fixture, nil))
+	if err == nil {
+		t.Fatal("Extract() error = nil, want a refusal for a site that names a family and defers the rest")
+	}
+	var problem *goext.DynamicNameError
+	if !errors.As(err, &problem) {
+		t.Fatalf("Extract() error = %v, want a *DynamicNameError", err)
+	}
+	if len(problem.Items) != 1 {
+		t.Fatalf("problems = %+v, want exactly the contradictory position", problem.Items)
+	}
+	for _, want := range []string{"metrics.go:31 (dynamic)", "never both"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Fatalf("Extract() error = %q, want it to contain %q", err, want)
+		}
+	}
+}
+
+// TestExtractRefusesADeferredEntryAtAStaticPosition is the anti-rot rule applied to
+// a deferred entry: a name paul can read is never deferred, so an entry pointing at
+// one is an exemption for code that does not exist.
+func TestExtractRefusesADeferredEntryAtAStaticPosition(t *testing.T) {
+	fixture := filepath.Join(repoRoot(t), "testdata", dynamicFixture)
+	mustLine(t, filepath.Join(fixture, "metrics.go"), 17, `Name:      "requests_total"`)
+
+	entries := append(handNames(), registry.DynamicName{
+		File:   "metrics.go",
+		Line:   17,
+		Family: registry.FamilyDynamic,
+		Why:    "points at a name paul can read, so nothing is deferred here",
+	})
+	_, err := goext.New().WithDynamicNames(entries).Extract(extractOptions(fixture, nil))
+	if err == nil {
+		t.Fatal("Extract() error = nil, want a refusal for a deferred entry at a static position")
+	}
+	var problem *goext.DynamicNameError
+	if !errors.As(err, &problem) {
+		t.Fatalf("Extract() error = %v, want a *DynamicNameError", err)
+	}
+	if len(problem.Items) != 1 {
+		t.Fatalf("problems = %+v, want exactly the entry that points at a static name", problem.Items)
+	}
+	for _, want := range []string{"metrics.go:17 (dynamic)", "the position holds no name paul could not read"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Fatalf("Extract() error = %q, want it to contain %q", err, want)
+		}
+	}
+}

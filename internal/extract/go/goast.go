@@ -333,6 +333,7 @@ func scan(root string, files []string, dynamic []registry.DynamicName) ([]regist
 
 	declared := map[string]declaration{}
 	var unresolved []Unresolved
+	var sites []registry.Descriptor
 	for _, pf := range parsed {
 		aliases := prometheusAliases(pf.file)
 		if len(aliases) == 0 {
@@ -351,6 +352,7 @@ func scan(root string, files []string, dynamic []registry.DynamicName) ([]regist
 		}
 		s.walk(&declared)
 		unresolved = append(unresolved, s.unresolved...)
+		sites = append(sites, s.sites...)
 	}
 
 	if len(unresolved) > 0 {
@@ -377,6 +379,11 @@ func scan(root string, files []string, dynamic []registry.DynamicName) ([]regist
 		})
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
+	// The deferred sites come last: they carry no family name, so ordering them
+	// among the families would put an empty name first and read as a family paul
+	// could not name. Their order is the position, so two runs agree.
+	sort.Slice(sites, func(i, j int) bool { return sites[i].Producer < sites[j].Producer })
+	out = append(out, sites...)
 	return out, nil
 }
 
@@ -392,6 +399,10 @@ type scanner struct {
 	group      string
 	dynamic    *allowlist
 	unresolved []Unresolved
+	// sites are the naming.dynamic_names entries of this file that deferred their
+	// family names to the evidence: the scan hands them to the merge, which is the
+	// only place that can name them.
+	sites []registry.Descriptor
 	// ranges are this file's loop bodies with the bindings each one gives, and
 	// scope is what they bind at the construction being read. Both are per-run
 	// state passed down the scan, never package state.
@@ -466,6 +477,10 @@ func (s *scanner) newMetric(call *ast.CallExpr, kind string, declared *map[strin
 		}
 	}
 	for i, name := range fields.names {
+		if name.deferred {
+			s.recordDeferred(name.pos, typ, fields.unit)
+			continue
+		}
 		s.record(declared, call.Pos(), name.family, typ, fields.unit, sets[i], fields.hand)
 	}
 }
@@ -490,6 +505,10 @@ func (s *scanner) newDesc(call *ast.CallExpr, declared *map[string]declaration) 
 	// family without a # TYPE line is untyped, and guessing counter or gauge from
 	// the name would be exactly the inference this tool forbids.
 	for i, name := range names {
+		if name.deferred {
+			s.recordDeferred(name.pos, "untyped", "")
+			continue
+		}
 		s.record(declared, call.Pos(), name.family, "untyped", "", sets[i], hand)
 	}
 }
@@ -503,6 +522,15 @@ type declaredName struct {
 	// paul read the name from the source. A nil entry means the label set is the
 	// one the declaration states, because nothing else has been vouched for.
 	entry *registry.DynamicName
+
+	// deferred marks an entry that handed the family names to the evidence
+	// (`family: dynamic`): the site names no family, so it contributes no row of
+	// its own and only merge can turn the evidence into rows.
+	deferred bool
+
+	// pos is the site position of a deferred entry: the expression paul could not
+	// read, which is exactly the line the human wrote in the rule set.
+	pos token.Pos
 }
 
 // names resolves the metric-name expression of one declaration to the families it
@@ -514,6 +542,11 @@ type declaredName struct {
 // say they were resolved by hand. One position may carry several families: a loop
 // over a table of names builds them all at one construction, and paul does not
 // guess which iteration runs.
+//
+// An entry may instead defer the family names to the evidence (`family: dynamic`).
+// Then the site contributes a deferred marker and no family: the evidence is the
+// only thing that can name a family the code assembles, and a name paul invented
+// here is a row nobody could ever prove.
 func (s *scanner) names(expr ast.Expr, namespace, subsystem, detail string) (families []declaredName, hand, ok bool) {
 	if values, resolved := s.expand(expr); resolved {
 		families = make([]declaredName, 0, len(values))
@@ -527,6 +560,25 @@ func (s *scanner) names(expr ast.Expr, namespace, subsystem, detail string) (fam
 	if !listed {
 		s.addUnresolved(expr, detail)
 		return nil, false, false
+	}
+	// One position either names its families or defers them to the evidence; an
+	// entry of each kind at one site is a statement and its negation, so it is
+	// refused rather than read as "these names, and also whatever the artefact
+	// says".
+	for _, entry := range entries {
+		if !entry.DefersFamily() {
+			continue
+		}
+		if len(entries) > 1 {
+			s.dynamic.refuse(DynamicNameProblem{
+				Position: position,
+				Family:   registry.FamilyDynamic,
+				Reason: fmt.Sprintf("this position lists %d entries and one of them is family: %s: a site either names the family it builds or defers it to the evidence, never both — keep the deferred entry alone",
+					len(entries), registry.FamilyDynamic),
+			})
+			return nil, false, false
+		}
+		return []declaredName{{deferred: true, pos: expr.Pos()}}, true, true
 	}
 	// A hand-declared family is the full metric name, used exactly as written:
 	// prefixing it with the namespace again would build a family the exposition
@@ -649,6 +701,13 @@ func (s *scanner) labelSets(expr ast.Expr, names []declaredName) ([][]string, bo
 	var source []string
 	read, ok := false, false
 	for _, name := range names {
+		if name.deferred {
+			// The labels of a deferred site are the evidence's too: reading the
+			// declaration's list here would refuse a construction whose set only
+			// the store can state, which is the whole point of the deferral.
+			sets = append(sets, nil)
+			continue
+		}
 		if name.entry != nil && name.entry.Labels.Set {
 			if name.entry.Labels.Deferred() {
 				sets = append(sets, nil)
@@ -1354,6 +1413,26 @@ func (s *scanner) record(declared *map[string]declaration, pos token.Pos, full, 
 		return
 	}
 	// Keep the first declaration: it is the one a reader finds first.
+}
+
+// recordDeferred records a naming.dynamic_names site whose family set the author
+// left to the evidence (`family: dynamic`). It contributes no row: the site is not
+// a family, and merge attributes the evidence's families to it, with producer
+// hand:<site>.
+//
+// The position is the expression the human wrote in the rule set, so the row's
+// provenance and the entry point at the same line. The type is read from the
+// constructor: that is a fact about the code, and the evidence supplies only the
+// names, the labels and the series counts.
+func (s *scanner) recordDeferred(pos token.Pos, typ, unit string) {
+	s.sites = append(s.sites, registry.Descriptor{
+		Store:         registry.StorePrometheus,
+		Type:          typ,
+		Unit:          unit,
+		Producer:      s.position(pos),
+		ProducerGroup: s.group,
+		Deferred:      true,
+	})
 }
 
 // addUnresolved records an expression that must be fixed before gen can run.
