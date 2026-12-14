@@ -37,6 +37,12 @@ and "where does it live" — the two questions a developer and a data engineer a
 - `row_estimated` is the approximate row count for a `snapshot`; `retention` records how long the data is kept.
 - `aggregation` ∈ `instant`, `cumulative`, `rolling`, `ewma`, `max`, `min`, `sum` with `window` where it has one; without
   them an instantaneous sample, an EWMA and a cumulative sum all read the same and evaluate differently.
+- `producer` is generated provenance and has exactly two shapes:
+  - `file:line` — the declaration paul read from source;
+  - `hand:file:line` — a name paul **could not** read (assembled at runtime) and a human declared in
+    `naming.dynamic_names`, pointing at the construction that produces it. The `hand:` prefix is load-bearing: it is how a
+    reader tells a catalogue entry that was parsed from one that was vouched for. It is never stripped from a report, and
+    every run prints how many rows carry it, so the exemption cannot grow quietly.
 - `producer_group` is generated: the module or package that declares the data point, used by R3.2 to notice a `public`
   promise living inside a module that also holds an experiment.
 - `definition` is a measurement, not a code symbol: `rows_processed / max(elapsed_seconds, 1)`, never `stats.PerSecond()`.
