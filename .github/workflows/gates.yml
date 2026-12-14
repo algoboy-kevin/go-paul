@@ -76,6 +76,99 @@ jobs:
           "$RUNNER_TEMP/bin/david" validate
           "$RUNNER_TEMP/bin/david" check
 
+  paul:
+    name: paul self-check, report freshness, contract fixtures
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 1
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: build paul
+        run: go build -o "$RUNNER_TEMP/paul" ./cmd/paul
+
+      - name: paul check - the committed catalog obeys the model and the rules
+        # NOTE: this repository's own .paul/registry.json has zero rows, because
+        # paul emits no telemetry of its own. A green check here proves the
+        # command runs and the model validates; it is NOT evidence that the tool
+        # catalogues a real estate. The contract fixtures below are that evidence.
+        run: |
+          "$RUNNER_TEMP/paul" check \
+            --registry .paul/registry.json \
+            --rules .paul/rules.yaml \
+            --schema .paul/schema/registry.schema.json
+
+      - name: generated documents are current
+        # The report is generated from the registry, so a registry change that was
+        # not re-rendered must fail here rather than rot in the tree.
+        run: |
+          "$RUNNER_TEMP/paul" report
+          git diff --exit-code -- .paul/docs/INVENTORY.md .paul/docs/EVENTS.md
+
+      - name: the seven contract fixtures still parse
+        # The model is scored against seven unrelated domains (DOC4). A schema
+        # change that breaks one of them fails here and names which.
+        run: |
+          set -euo pipefail
+          for dir in testdata/contracts/*/; do
+            printf '== %s\n' "$dir"
+            "$RUNNER_TEMP/paul" inventory --json --registry "${dir}registry.json" > /dev/null
+          done
+
+  acceptance:
+    name: wave acceptance (david gate --phase)
+    # Only a wave PR may merge into development. A task PR into a wave branch keeps
+    # the code gates but gets NO verdict, because those cards are supposed to be
+    # incomplete until the wave is whole - the same reasoning as go-david.
+    if: github.event_name == 'pull_request' && github.event.pull_request.base.ref == 'development'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: the head must be a wave branch and must name a phase
+        # head_ref arrives through the environment, never interpolated into the
+        # script: a branch name is attacker-controlled text.
+        env:
+          HEAD_REF: ${{ github.head_ref }}
+        run: |
+          set -euo pipefail
+          head_ref="$HEAD_REF"
+          case "$head_ref" in
+            wave/*) ;;
+            *)
+              echo "::error::only a wave/* branch may merge into development, got '$head_ref'"
+              exit 1
+              ;;
+          esac
+          phase="${head_ref##*-v}"
+          if ! printf '%s' "$phase" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
+            echo "::error::cannot derive a phase from '$head_ref': expected wave/N-vX.Y.Z"
+            exit 1
+          fi
+          echo "derived phase $phase from $head_ref"
+          printf 'PHASE=%s\n' "$phase" >> "$GITHUB_ENV"
+
+      - name: david gate --phase
+        env:
+          DAVID_VERSION: v1.2.0
+        run: |
+          GOBIN="$RUNNER_TEMP/bin" go install "github.com/algoboy-kevin/go-david/cmd/david@${DAVID_VERSION}"
+          "$RUNNER_TEMP/bin/david" gate --phase "$PHASE"
+
   race:
     name: tests under the race detector
     runs-on: ubuntu-latest
