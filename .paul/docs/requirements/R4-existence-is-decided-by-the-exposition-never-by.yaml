@@ -1,7 +1,7 @@
 id: R4
-title: "Existence is decided by the exposition, never by source parsing"
-statement: "Given an exposition and a source tree, when a gen pass merges them, then a row is marked exists only if its series appears in the exposition, and source parsing alone can never mark a row as existing."
-rationale: "A declared descriptor that is never wired is the failure that motivated this tool. The exposition is what a scraper sees, so it is the only honest witness of existence."
+title: "Existence is a per-store, dated verdict from evidence, never a source scan"
+statement: "Given evidence for a store and a source tree, when a gen pass merges them, then a source is verified only if that store's evidence showed it, missing only if the evidence could have shown it and did not, and declared when no evidence for that store was supplied, and source parsing alone can never produce any of the three."
+rationale: "A declared descriptor that is never wired is the failure that motivated this tool, and the reverse error is just as costly: calling a data point dead because nobody looked. Evidence is the only honest witness, and it has to distinguish could-not-look from looked-and-absent."
 priority: must
 phase: "0.1.0"
 state: draft
@@ -29,6 +29,14 @@ criteria:
     state: passed
     evidence: '"if row.Status != StatusIdle {" -- internal/registry/merge_test.go:250'
     evidence_level: unit
+  - id: R4.5
+    text: "Given a store with no evidence adapter, when a gen pass writes the registry, then its sources are declared and the run prints how many rows per store were left unverified, because silence from an adapter nobody ran is not evidence of absence."
+    state: not_run
+    evidence_level: unit
+  - id: R4.6
+    text: "Given a verdict, when it is written, then it carries verdict_as_of and the evidence run identity, because a verdict is an observation at a moment and an undated one will be misread years later."
+    state: not_run
+    evidence_level: unit
 body: |
   ## Statement
 
@@ -44,3 +52,5 @@ body: |
   * **R4.2** - Given a descriptor declared in source whose series is absent from the exposition, when a gen pass merges them, then the row is not marked exists.
   * **R4.3** - Given a saved exposition file and no running service, when a gen pass merges them against the file, then it produces the same rows as a live scrape.
   * **R4.4** - Given a metric family whose labels make it emit no series until its first observation, when the series is absent from the exposition, then the row is marked absent rather than dead, and only an authored status of idle exempts it from the R2.2 failure.
+  * **R4.5** - Given a store with no evidence adapter, when a gen pass writes the registry, then its sources are declared and the run prints how many rows per store were left unverified, because silence from an adapter nobody ran is not evidence of absence.
+  * **R4.6** - Given a verdict, when it is written, then it carries verdict_as_of and the evidence run identity, because a verdict is an observation at a moment and an undated one will be misread years later.

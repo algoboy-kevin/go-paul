@@ -36,10 +36,26 @@ stability:
   forbidden_words_in_public_names: []
 
 stores:
-  allowed: [prometheus, parquet]
+  # Open list: an unknown store is a CONFIG error naming the value, not a schema
+  # error. Add a store here before using it in a row.
+  allowed: [prometheus, parquet, postgres, clickhouse, kafka, s3, bigquery, redis]
+  # Stores whose name is already the locator, so a locator may be omitted.
+  name_is_locator: [prometheus]
+  # A contract with a promise nobody can verify: check --strict fails a public
+  # row whose primary source is only declared.
+  strict_fails_declared_public: true
+
+verdict:
+  # declared is not missing: nobody looked is not the same as looked and gone.
+  allowed: [verified, declared, missing]
+  # Every verdict carries the moment it was observed; an undated verdict will be
+  # misread years later as a broken contract when the data is fine.
+  require_as_of: true
 
 budget:
   max_labels_per_family: 5
+  # check fails when a source's series_observed exceeds its own cardinality_bound.
+  enforce_bound: true
   # Label domains multiply: 4 shards x 6 methods = 24, 1 per customer = thousands.
   # Bounded at a number a human can reason about.
   max_series_per_family: 90

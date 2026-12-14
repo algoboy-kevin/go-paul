@@ -60,8 +60,8 @@ A static Go CLI that keeps a service's telemetry and its committed registry in s
 
 | half | fields | who writes it |
 |---|---|---|
-| generated | `type`, `unit`, `labels`, `series_observed`, `producer`, `producer_group`, `emitted` | `paul gen`, every run, overwritten |
-| authored | `stability`, `store`, `definition`, `consumer`, `owner`, `status`, `aggregation`, `window`, `cardinality_bound` | a human, never overwritten |
+| generated | `producer`, `producer_group` | `paul gen`, every run, overwritten |
+| authored | `shape`, `stability`, `unit`, `definition`, `consumer`, `owner`, `status`, `aggregation`, `window`, `retention`, `sample_rate`, `row_estimated` | a human, never overwritten |
 
 The split is the whole design: the code cannot drift from the inventory, and the judgement stays a reviewable diff
 instead of something a generator invents. Emission (`emitted`: `exists` or `absent`) is a generated fact, granted by the
