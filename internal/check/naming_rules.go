@@ -207,11 +207,6 @@ func (e EffectiveNaming) Path(key string) string {
 	return "rules.naming." + key
 }
 
-// Stated reports whether the store's own block states this key. A key the shared
-// default states is inherited, and an inherited rule that a store's shape cannot carry
-// is not a mistake the store made.
-func (e EffectiveNaming) Stated(key string) bool { return e.overridden[key] }
-
 // UnitSuffix returns the unit suffix a name ends in, if any.
 func (e EffectiveNaming) UnitSuffix(name string) (string, bool) {
 	for _, suffix := range e.UnitSuffixes {
