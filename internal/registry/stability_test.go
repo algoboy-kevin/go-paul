@@ -1,28 +1,23 @@
 package registry
 
 import (
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 )
 
-// writeRow puts one row in a registry file and loads it back, so the assertion is
-// about what a reader of the committed file gets, not about a Go literal.
-func writeRow(t *testing.T, row string) (Registry, error) {
-	t.Helper()
-	path := filepath.Join(t.TempDir(), "registry.json")
-	body := `{"schema_version": 1, "view": "complete", "rows": {"mm_x_usd": ` + row + `}}`
-	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
-		t.Fatalf("write fixture: %v", err)
+// stabilityRow is a valid row carrying one stability level, so an assertion about
+// stability cannot pass because the row was broken elsewhere.
+func stabilityRow(level string) string {
+	row := `{"shape": "series", "unit": "count", "status": "active", "sources": [{"store": "prometheus", "role": "primary", "verdict": "declared", "verdict_as_of": "2026-11-30T09:00:00Z"}]`
+	if level != "" {
+		row += `, "stability": "` + level + `"`
 	}
-	return Load(path)
+	return row + `}`
 }
 
 // TestLoadAcceptsEachStabilityLevel is the authored half's contract: the three
 // levels paul names are all valid, and a row nobody has authored yet (no
-// stability at all) is valid too, because gen writes such a row as proposed and a
-// human fills the promise in.
+// stability at all) is valid too, because a human fills the promise in.
 func TestLoadAcceptsEachStabilityLevel(t *testing.T) {
 	tests := []struct {
 		name      string
@@ -35,13 +30,7 @@ func TestLoadAcceptsEachStabilityLevel(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			row := `{"type": "gauge", "labels": [], "series_observed": 1, "emitted": "exists", "status": "active"`
-			if tc.stability != "" {
-				row += `, "stability": "` + tc.stability + `"`
-			}
-			row += `}`
-
-			got, err := writeRow(t, row)
+			got, err := loadRow(t, stabilityRow(tc.stability))
 			if err != nil {
 				t.Fatalf("Load() error = %v, want nil for stability %q", err, tc.stability)
 			}
@@ -52,23 +41,22 @@ func TestLoadAcceptsEachStabilityLevel(t *testing.T) {
 	}
 }
 
-// TestLoadRejectsAnUnknownStability is the loud failure the card asks for: the
-// error names the row and the value, so a reviewer can open the file and fix the
-// row it is about. It is a refusal rather than a warning because the alternative
-// is a registry that says a row is "beta" and a report that has to guess which
-// section it belongs to.
+// TestLoadRejectsAnUnknownStability is the loud failure PD-5 asked for: the error
+// names the row and the value, so a reviewer can open the file and fix the row it
+// is about. It is a refusal rather than a warning because the alternative is a
+// registry that says a row is "beta" and a report that has to guess which section
+// it belongs to.
 func TestLoadRejectsAnUnknownStability(t *testing.T) {
 	// The trading vocabulary the field replaced, a typo, and a case that would
 	// otherwise pass a case-insensitive comparison: all refused.
 	for _, level := range []string{"beta", "core", "portfolio", "strategy", "tier-0", "PUBLIC", "public "} {
 		t.Run(level, func(t *testing.T) {
-			row := `{"type": "gauge", "labels": [], "series_observed": 1, "emitted": "exists", "status": "active", "stability": "` + level + `"}`
-			_, err := writeRow(t, row)
+			_, err := loadRow(t, stabilityRow(level))
 			if err == nil {
 				t.Fatalf("Load() error = nil, want a refusal for stability %q", level)
 			}
 			text := err.Error()
-			if !strings.Contains(text, `"mm_x_usd"`) {
+			if !strings.Contains(text, `rows["mm_x_usd"]`) {
 				t.Fatalf("error = %q, want it to name the row", text)
 			}
 			if !strings.Contains(text, `"`+level+`"`) {
@@ -97,5 +85,31 @@ func TestStabilityLevelsIsAFreshSlice(t *testing.T) {
 	}
 	if IsKnownStability("") || IsKnownStability("beta") {
 		t.Fatal("IsKnownStability accepted a level paul does not know")
+	}
+}
+
+// TestTheShapeRoleAndVerdictListsAreConstants pins the other three vocabularies the
+// model owns, and proves the predicates refuse a value outside them.
+func TestTheShapeRoleAndVerdictListsAreConstants(t *testing.T) {
+	if got := strings.Join(Shapes(), ","); got != "series,fact,snapshot" {
+		t.Fatalf("Shapes() = %q", got)
+	}
+	if got := strings.Join(Roles(), ","); got != "primary,replica" {
+		t.Fatalf("Roles() = %q", got)
+	}
+	if got := strings.Join(Verdicts(), ","); got != "verified,declared,missing" {
+		t.Fatalf("Verdicts() = %q", got)
+	}
+	if IsKnownShape("") || IsKnownShape("event") {
+		t.Fatal("IsKnownShape accepted a shape paul does not know")
+	}
+	if IsKnownRole("") || IsKnownRole("leader") {
+		t.Fatal("IsKnownRole accepted a role paul does not know")
+	}
+	if IsKnownVerdict("") || IsKnownVerdict("emitted") {
+		t.Fatal("IsKnownVerdict accepted a verdict paul does not know")
+	}
+	if !IsKnownShape(ShapeFact) || !IsKnownRole(RoleReplica) || !IsKnownVerdict(VerdictDeclared) {
+		t.Fatal("a known value was refused")
 	}
 }

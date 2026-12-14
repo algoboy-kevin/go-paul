@@ -1,0 +1,8 @@
+# HELP fleet_online_ratio Devices with a heartbeat in the last 5m over devices provisioned.
+# TYPE fleet_online_ratio gauge
+fleet_online_ratio{cohort="plan-free"} 1
+fleet_online_ratio{cohort="plan-pro"} 1
+fleet_online_ratio{cohort="plan-enterprise"} 1
+fleet_online_ratio{cohort="trial"} 1
+fleet_online_ratio{cohort="internal"} 1
+fleet_online_ratio{cohort="edge"} 1

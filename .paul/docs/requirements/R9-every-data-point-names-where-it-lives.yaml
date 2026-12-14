@@ -11,11 +11,13 @@ blocked: false
 criteria:
   - id: R9.1
     text: "Given a row, when it is validated, then it has exactly one primary source and at least one store drawn from the configured list, and two primaries or an unknown store fails naming the row and the value."
-    state: not_run
+    state: passed
+    evidence: '"if !strings.Contains(err.Error(), "2 primary sources") || !strings.Contains(err.Error(), `rows["mm_x_usd"]`) {" -- internal/registry/validate_test.go:235'
     evidence_level: unit
   - id: R9.2
     text: "Given a row with several sources, when it is validated, then every source shares the row's shape and a locator is present for every store except the one whose name is already the locator."
-    state: not_run
+    state: passed
+    evidence: '"{name: "postgres without a locator", store: "postgres", locator: "", want: true}," -- internal/registry/validate_test.go:296'
     evidence_level: unit
   - id: R9.3
     text: "Given a registry, when inventory --by-store runs, then it reports per store how many data points are verified, declared and missing, so a reader can see which of their stores is unverified instead of assuming all of them are watched."
@@ -23,7 +25,8 @@ criteria:
     evidence_level: unit
   - id: R9.4
     text: "Given a row whose canonical unit differs from a source's physical scale, when the source is read, then unit_scale states the multiplier, and a missing scale where the store's evidence reports different units is a finding."
-    state: not_run
+    state: passed
+    evidence: '"if got := err.Error(); !strings.Contains(got, "unit_scale") || !strings.Contains(got, "settlement_amount") {" -- internal/registry/merge_test.go:509'
     evidence_level: unit
 body: |
   ## Statement

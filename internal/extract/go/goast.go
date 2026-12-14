@@ -65,7 +65,11 @@ func (Extractor) Extract(opts extract.Options) (extract.Result, error) {
 	result := extract.Result{Descriptors: descriptors, Observations: make([]registry.Observation, 0, len(families))}
 	for _, f := range families {
 		result.Observations = append(result.Observations, registry.Observation{
+			Store:  registry.StorePrometheus,
 			Family: f.Name,
+			// An exposition is a set of series: that is the shape this evidence
+			// implies, and a row authored with another shape disagrees with it.
+			Shape:  registry.ShapeSeries,
 			Type:   f.Type,
 			Unit:   f.Unit,
 			Labels: f.Labels,
@@ -218,6 +222,7 @@ func scan(root string, files []string) ([]registry.Descriptor, error) {
 	out := make([]registry.Descriptor, 0, len(declared))
 	for _, d := range declared {
 		out = append(out, registry.Descriptor{
+			Store:         registry.StorePrometheus,
 			Name:          d.name,
 			Type:          d.typ,
 			Unit:          d.unit,

@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/algoboy-kevin/go-paul/internal/extract"
 	"github.com/algoboy-kevin/go-paul/internal/extract/scrape"
@@ -46,7 +47,16 @@ func TestExtractFromAnotherLanguagesExposition(t *testing.T) {
 
 	// The rows are valid: they go through the same merge and the committed schema
 	// as a Go run's rows do.
-	merged, err := registry.Merge(registry.New(), registry.Input{View: registry.ViewPartial, Descriptors: result.Descriptors, Observations: result.Observations})
+	merged, err := registry.Merge(registry.New(), registry.Input{
+		View: registry.ViewPartial,
+		AsOf: time.Date(2026, 12, 14, 0, 0, 0, 0, time.UTC),
+		Evidence: []registry.Evidence{{
+			Store: registry.StorePrometheus,
+			RunID: registry.EvidenceRunID(body),
+		}},
+		Descriptors:  result.Descriptors,
+		Observations: result.Observations,
+	})
 	if err != nil {
 		t.Fatalf("Merge() error = %v, want nil", err)
 	}

@@ -2,18 +2,18 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/algoboy-kevin/go-paul/.paul/schema/registry.schema.json",
   "title": "paul registry",
-  "description": "The committed contract: one row per data point, keyed by name. A row carries three groups of fields. Generated (type, unit, labels, series_observed, producer, producer_group, emitted) is rewritten by `paul gen` on every run. Authored (stability, store, definition, consumer, owner, status, aggregation, window, cardinality_bound) is written by a human and never overwritten. An event row also carries promoted_columns. A row is either a metric row or an event row and nothing in between.",
+  "description": "The committed contract: one row per data point, keyed by name. A row has a row half (what the data point is) and a source half (where it physically lives, once per home). Generated fields are rewritten by `paul gen` on every run: producer and producer_group on the row, type, labels, series_observed, columns, verdict, verdict_as_of and evidence_run_id on each source. Authored fields are written by a human and never overwritten: shape, stability, unit, definition, consumer, owner, status, aggregation, window, retention, sample_rate, row_estimated, and each source's store, locator, role, unit_scale, cardinality_bound, cardinality_note and why. shape is authored and never derived from the store; exactly one source is the primary home and every source shares the row's shape. The store list is configuration (.paul/rules.yaml), not an enum here.",
   "type": "object",
   "additionalProperties": false,
   "required": ["schema_version", "view", "rows"],
   "properties": {
     "schema_version": {
-      "const": 1,
-      "description": "The registry format. It changes only when a reader of the old file cannot read the new one."
+      "const": 2,
+      "description": "The registry format. It changes only when a reader of the old file cannot read the new one: 2 replaced the single store/locator/emitted triple with a row half plus sources[], moved type, labels and series_observed into the source, and replaced emitted with a dated three-valued verdict."
     },
     "view": {
       "enum": ["complete", "partial"],
-      "description": "How much of the estate the run that wrote the file could see. complete is source plus exposition; partial is an exposition-only run, whose silence proves nothing, so no row in it may be called dead (R5.4)."
+      "description": "How much of the estate the run that wrote the file could see. complete is source plus evidence; partial is an evidence-only run, whose silence proves nothing, so no source in it may be called missing (R5.4)."
     },
     "rows": {
       "type": "object",
@@ -23,36 +23,10 @@
   },
   "$defs": {
     "row": {
-      "description": "Either a metric row or an event row. A name is one or the other, never both.",
-      "oneOf": [
-        { "$ref": "#/$defs/metric_row" },
-        { "$ref": "#/$defs/event_row" }
-      ]
-    },
-    "metric_row": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["type", "labels", "series_observed", "emitted", "status"],
+      "required": ["status", "sources"],
       "properties": {
-        "type": {
-          "enum": ["counter", "gauge", "histogram", "summary", "untyped"],
-          "description": "Generated: the Prometheus type. untyped is what a family with no # TYPE line is."
-        },
-        "unit": {
-          "type": "string",
-          "minLength": 1,
-          "description": "Generated: the unit the source or the # UNIT line declares, empty when neither does."
-        },
-        "labels": {
-          "type": "array",
-          "description": "Generated: the label set, sorted, so two extractors cannot disagree about it.",
-          "items": { "type": "string", "pattern": "^[a-zA-Z_][a-zA-Z0-9_]*$" }
-        },
-        "series_observed": {
-          "type": "integer",
-          "minimum": 0,
-          "description": "Generated: how many series the family had in the exposition at scrape time. 0 for a family that emitted nothing."
-        },
         "producer": {
           "type": "string",
           "pattern": "^[^:]+:[1-9][0-9]*$",
@@ -62,19 +36,20 @@
           "type": "string",
           "minLength": 1,
           "pattern": "^[^:]+$",
-          "description": "Generated: the module, package or component that declares the data point. Never a file:line (that is producer). Absent when only the exposition knows the family, because a scraper cannot know which component declares it."
+          "description": "Generated: the module, package or component that declares the data point. Never a file:line (that is producer). Absent when only the evidence knows the family, because a store cannot say which component declares it."
         },
-        "emitted": {
-          "enum": ["exists", "absent"],
-          "description": "Generated: the exposition's verdict, never a source scan (R4). What a scraper saw."
+        "shape": {
+          "enum": ["series", "fact", "snapshot"],
+          "description": "Authored: series is a number at a time, fact is something that happened once, snapshot is a table of current rows. It decides the contract and is never derived from the store. Absent only on a row nobody has authored yet (status proposed)."
         },
         "stability": {
           "enum": ["public", "internal", "experimental"],
           "description": "Authored: what we promise a consumer. public is published outside the team, internal is used to operate the service, experimental is expected to change or disappear. Absent until a human decides the promise."
         },
-        "store": {
-          "enum": ["prometheus"],
-          "description": "Authored: where the data point lives. A metric row lives in Prometheus; an event row lives in parquet and is the other shape."
+        "unit": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Authored: the canonical unit of the row (seconds, bytes, count, ratio, major_currency_units, …). One answer to 'what is this number' even when the physical homes store different scales, which sources[].unit_scale states."
         },
         "definition": {
           "type": "string",
@@ -93,69 +68,129 @@
         },
         "status": {
           "enum": ["active", "idle", "deprecated", "proposed"],
-          "description": "Authored intent. idle is the only value that exempts an absent series from the R2.2 failure, and it needs a why line."
+          "description": "Authored intent. idle is the only value that exempts an absent series from the R2.2 failure, and it needs a why line. proposed is what gen writes on a row nobody has authored yet."
         },
         "aggregation": {
           "enum": ["instant", "cumulative", "rolling", "ewma", "max", "min", "sum"],
-          "description": "Authored: how the number is computed, so a _usd gauge is not ambiguous."
+          "description": "Authored: how the number is computed, so an instantaneous sample and a cumulative sum do not read the same."
         },
         "window": {
           "type": "string",
           "minLength": 1,
           "description": "Authored: the span an aggregation covers, where it has one."
         },
-        "cardinality_bound": {
+        "retention": {
           "type": "string",
           "minLength": 1,
-          "description": "Authored: an expression over the label domains, e.g. symbols(30) * sides(2) = 60, which max_series_per_family is checked against before a new symbol set runs. It is not series_observed."
+          "description": "Authored: how long the data is kept."
+        },
+        "sample_rate": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "description": "Authored: the fraction of events kept, a number in (0, 1], default 1. Sampled data read as complete gives a wrong denominator, so a change on an active row is flagged the way a unit change is."
+        },
+        "row_estimated": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Authored: the approximate row count of a snapshot."
+        },
+        "sources": {
+          "type": "array",
+          "minItems": 1,
+          "description": "One entry per physical home: exactly one primary, any number of replicas. Every source shares the row's shape.",
+          "items": { "$ref": "#/$defs/source" }
         }
       }
     },
-    "event_row": {
+    "source": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["store", "promoted_columns", "status"],
+      "required": ["store", "role", "verdict", "verdict_as_of"],
       "properties": {
         "store": {
-          "const": "parquet",
-          "description": "Authored: the event store."
+          "type": "string",
+          "minLength": 1,
+          "description": "Authored: where this home lives. The open list is stores.allowed in .paul/rules.yaml, so an unknown store is a config error naming the value and the list rather than a schema error."
         },
-        "promoted_columns": {
-          "type": "array",
-          "minItems": 1,
-          "description": "Authored shape, generated from the event schema: every promoted column carries a type, because a name is not enough to read a tape back (R7.3).",
-          "items": { "$ref": "#/$defs/promoted_column" }
+        "locator": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Authored: coordinates in the store's own dialect, never parsed beyond the one prefix paul reads (metrics: <family> for prometheus). Required unless the store's name is already the locator (stores.name_is_locator)."
+        },
+        "role": {
+          "enum": ["primary", "replica"],
+          "description": "Authored: primary is the authoritative home (exactly one per row), replica is a copy (any number)."
+        },
+        "shape": {
+          "enum": ["series", "fact", "snapshot"],
+          "description": "Authored and optional: a restatement of the row's shape for this home, which must agree with it. Every source of a row shares the row's shape, so this field never adds information — it lets an author say the shape out loud where the store's dialect does not."
+        },
+        "unit_scale": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Authored and optional: the multiplier from the row's canonical unit to what this home physically stores. 100 for a replica in minor currency units under a major-unit row. Absent means 1, so it costs nothing when the homes agree."
+        },
+        "cardinality_bound": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Authored: the integer ceiling the generated series_observed is checked against. No expression evaluator: an expression small enough to be honest is small enough to be a number."
+        },
+        "cardinality_note": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Authored: the human expression behind the bound (shards(4) * methods(6)), for a reader. Never evaluated."
+        },
+        "why": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Authored: the one-line justification an exempt source needs — a status idle vector saying when it first emits."
         },
         "type": {
           "enum": ["counter", "gauge", "histogram", "summary", "untyped"],
-          "description": "Present only on a row paul has already generated; a fresh event row carries none."
+          "description": "Generated: the type the store knows. A Prometheus fact: a table has no type, so a postgres source carries none."
         },
-        "unit": { "type": "string", "minLength": 1 },
         "labels": {
           "type": "array",
+          "description": "Generated: the label set, sorted, so two extractors cannot disagree about it. A Prometheus fact: a table is described by its columns instead.",
           "items": { "type": "string", "pattern": "^[a-zA-Z_][a-zA-Z0-9_]*$" }
         },
-        "series_observed": { "type": "integer", "minimum": 0 },
-        "producer": { "type": "string", "pattern": "^[^:]+:[1-9][0-9]*$" },
-        "producer_group": { "type": "string", "minLength": 1, "pattern": "^[^:]+$" },
-        "emitted": { "enum": ["exists", "absent"] },
-        "stability": { "enum": ["public", "internal", "experimental"] },
-        "definition": { "type": "string", "minLength": 1 },
-        "consumer": { "type": "string", "minLength": 1 },
-        "owner": { "type": "string", "minLength": 1 },
-        "status": { "enum": ["active", "idle", "deprecated", "proposed"] },
-        "aggregation": { "enum": ["instant", "cumulative", "rolling", "ewma", "max", "min", "sum"] },
-        "window": { "type": "string", "minLength": 1 },
-        "cardinality_bound": { "type": "string", "minLength": 1 }
+        "series_observed": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Generated: how many series the store had for this data point when the evidence was read. 0 for a family that emitted nothing. Absent when the store cannot count series."
+        },
+        "columns": {
+          "type": "array",
+          "description": "Generated: the typed columns of a fact or a snapshot source. Empty for a series, which is described by its labels. One field for a promoted payload column and a table column, because they are the same idea.",
+          "items": { "$ref": "#/$defs/column" }
+        },
+        "verdict": {
+          "enum": ["verified", "declared", "missing"],
+          "description": "Generated: verified when an adapter looked at this store and found the data point, missing when it looked and did not, declared when no adapter for this store ran. declared is never produced for a store that was looked at, and only a human writes it."
+        },
+        "verdict_as_of": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Generated: when the verdict was observed, RFC3339. A verdict is a fact about a moment: an undated one is misread as a broken contract when the data is fine and the sensor was lost since."
+        },
+        "evidence_run_id": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Generated: which evidence the verdict came from (sha256:<digest> of the artefact read). Absent on a declared verdict, because nobody looked."
+        }
       }
     },
-    "promoted_column": {
+    "column": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["name", "parquet_type"],
+      "required": ["name", "type"],
       "properties": {
         "name": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$" },
-        "parquet_type": { "enum": ["int64", "float64", "string", "bool"] }
+        "type": {
+          "enum": ["string", "bool", "int32", "int64", "float32", "float64"],
+          "description": "The column's type as the store declares it. A name is not enough to read a tape back (R7.3)."
+        }
       }
     }
   }

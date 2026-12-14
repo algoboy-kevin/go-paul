@@ -1,6 +1,7 @@
 {
-  "git_sha": "5e287cd2d127c8337ba98889ef5f6cec75ba69ff",
-  "registry_sha256": "1d0a0b63005ae3b3c860d7017af773a9a10950dec6651ab1e2db0ea5a069527e",
+  "git_sha": "45a73bc54c1786c266f2b760bc32172e082ab4d3",
+  "registry_sha256": "1d70a1019f163cdb0c133f388a6bc0b619ed36b87507b0db84ce804b68d01132",
+  "registry_commit": "45a73bc54c1786c266f2b760bc32172e082ab4d3",
   "exposition_sha256": "1fe953897b9c0f35948e2e57c0600b753b27bf50e68332814879143c578be1a8",
-  "generated_at": "2026-12-14T05:58:10Z"
+  "generated_at": "2026-12-14T06:32:32Z"
 }

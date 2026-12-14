@@ -6,6 +6,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/algoboy-kevin/go-paul/internal/extract"
 	_ "github.com/algoboy-kevin/go-paul/internal/extract/all"
@@ -86,7 +87,13 @@ func TestBothExtractorsProduceTheSameRowsExceptProvenance(t *testing.T) {
 		if !e.ReadsSource() {
 			view = registry.ViewPartial
 		}
-		next, err := registry.Merge(authored, registry.Input{View: view, Descriptors: result.Descriptors, Observations: result.Observations})
+		next, err := registry.Merge(authored, registry.Input{
+			View:         view,
+			AsOf:         time.Date(2026, 12, 14, 0, 0, 0, 0, time.UTC),
+			Evidence:     []registry.Evidence{{Store: registry.StorePrometheus, RunID: registry.EvidenceRunID(exposition)}},
+			Descriptors:  result.Descriptors,
+			Observations: result.Observations,
+		})
 		if err != nil {
 			t.Fatalf("%s Merge() error = %v, want nil", e.Lang(), err)
 		}

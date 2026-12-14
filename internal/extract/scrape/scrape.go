@@ -41,6 +41,7 @@ func (Extractor) Extract(opts extract.Options) (extract.Result, error) {
 	}
 	for _, f := range families {
 		result.Descriptors = append(result.Descriptors, registry.Descriptor{
+			Store:  registry.StorePrometheus,
 			Name:   f.Name,
 			Type:   f.Type,
 			Unit:   f.Unit,
@@ -54,7 +55,11 @@ func (Extractor) Extract(opts extract.Options) (extract.Result, error) {
 			ProducerGroup: "",
 		})
 		result.Observations = append(result.Observations, registry.Observation{
+			Store:  registry.StorePrometheus,
 			Family: f.Name,
+			// An exposition is a set of series: that is the shape this evidence
+			// implies, and a row authored with another shape disagrees with it.
+			Shape:  registry.ShapeSeries,
 			Type:   f.Type,
 			Unit:   f.Unit,
 			Labels: f.Labels,
