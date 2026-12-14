@@ -85,7 +85,9 @@ Judged only when the row declares `ev` and at least one of its homes records
 - an observed value not in the declared list gives `event.ev-undeclared`, row = the
   fact, subject = the value.
 
-When the row declares `ev` but no home records `ev_observed`, no ev finding is
+Each home that records `ev_observed` is judged on its own counts against the row's declared
+enum, so a finding names the home's store and a value one home never counted is reported even
+when a sibling home observed it (ruling 2026-12-14, parent review of PD-18). When the row declares `ev` but no home records `ev_observed`, no ev finding is
 raised: silence is not evidence (R5.4). `seq_gap_count` is recorded, not judged in
 this release.
 
