@@ -1,3 +1,6 @@
-# A run that observed nothing: the family is documented and absent. The file is
-# valid text exposition with no samples, which is what a service that has not
-# served a request yet produces.
+# orders_total is documented and absent; health_ratio, declared in the same file,
+# is present. The artefact therefore demonstrably reached svc/metrics.go, so
+# orders_total's absence is a death and not a narrow capture.
+# HELP health_ratio Maintenance margin health ratio.
+# TYPE health_ratio gauge
+health_ratio 2.5

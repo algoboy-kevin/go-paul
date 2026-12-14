@@ -102,7 +102,7 @@ func TestGenVerifiesOnlyTheStoreWhoseAdapterRan(t *testing.T) {
 		"gen: store prometheus: 0 verified, 0 missing, 2 declared (no adapter ran for this store: declared is not missing)",
 		"gen: store s3: 0 verified, 0 missing, 2 declared (no adapter ran for this store: declared is not missing)",
 		"gen: store kafka: 0 verified, 0 missing, 1 declared (no adapter ran for this store: declared is not missing)",
-		"gen: store postgres: 1 verified, 0 missing, 0 declared",
+		"gen: store postgres: 1 verified, 0 missing of 1 row",
 	} {
 		if !strings.Contains(stdout, want) {
 			t.Fatalf("stdout = %q, want it to contain %q", stdout, want)
@@ -129,7 +129,7 @@ func TestGenVerifiesOnlyTheStoreWhoseAdapterRan(t *testing.T) {
 	}
 	// And the series that is missing is the only one: the store's line counts
 	// exactly the one series the exposition dropped.
-	if !strings.Contains(stdout, "gen: store prometheus: 1 verified, 1 missing, 0 declared") {
+	if !strings.Contains(stdout, "gen: store prometheus: 1 verified, 1 missing of 2 rows") {
 		t.Fatalf("stdout = %q, want one verified and one missing prometheus series", stdout)
 	}
 	// A store with no adapter is still declared and still not missing.

@@ -1,0 +1,16 @@
+# The full capture for testdata/coverage-full: every declared family, both files.
+# HELP covf_a A.
+# TYPE covf_a gauge
+covf_a 1
+# HELP covf_b B.
+# TYPE covf_b gauge
+covf_b 2
+# HELP covf_c C.
+# TYPE covf_c gauge
+covf_c 3
+# HELP covf_d D.
+# TYPE covf_d gauge
+covf_d 4
+# HELP covf_e E.
+# TYPE covf_e gauge
+covf_e 5

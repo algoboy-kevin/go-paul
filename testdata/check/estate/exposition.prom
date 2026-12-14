@@ -1,4 +1,8 @@
+# The whole estate: both families the tree declares, as the service exports them.
 # HELP orders_total Orders accepted in the window, by plan.
 # TYPE orders_total counter
 orders_total{plan="free"} 3
 orders_total{plan="paid"} 7
+# HELP health_ratio Maintenance margin health ratio.
+# TYPE health_ratio gauge
+health_ratio 2.5

@@ -100,6 +100,20 @@ type MergeStats struct {
 	// deferred site (`family: dynamic`): families whose names came from the
 	// artefact because no declaration could state them.
 	AttributedFamilies int
+
+	// DeferredUnexercised lists the `family: dynamic` sites this run attributed
+	// nothing to because the artefact does not reach them. An unexercised
+	// deferral at a position the evidence demonstrably reaches is stale and the
+	// merge refuses it; one at a position the artefact never reached is
+	// unexercised, not stale, and the run says so instead of failing.
+	DeferredUnexercised []DeferredSite
+}
+
+// DeferredSite is one `family: dynamic` site the merge left unexercised, with the
+// store whose evidence would have named its families.
+type DeferredSite struct {
+	Store string
+	Site  string
 }
 
 // runFacts is what one run has to say about one row: the declarations and the
@@ -221,7 +235,10 @@ func Merge(prev Registry, in Input) (Registry, error) {
 
 	// The families the evidence names and no declaration states: only a deferred
 	// site can account for them, and only when it is the one site of that store.
-	attributed, err := attributeDeferred(in.View, deferred, declared, observed)
+	// The span the artefact demonstrated decides whether an unexercised deferral
+	// is stale (the evidence reaches the site) or merely unexercised (it does
+	// not).
+	attributed, err := attributeDeferred(in.View, deferred, declared, observed, declaredDemonstrated(declared, observed), in.Stats)
 	if err != nil {
 		return Registry{}, err
 	}
@@ -301,10 +318,13 @@ func Merge(prev Registry, in Input) (Registry, error) {
 // Two deferred sites for one store are refused rather than resolved: the evidence
 // says a family exists, never which construction built it, and picking one would
 // pin a name under a site that does not build it. A site the evidence gives nothing
-// to is refused as well, in a complete view: an exemption that outlived its code is
-// a comment nobody can review, and so is an entry whose families all carry a
-// declaration.
-func attributeDeferred(view View, deferred []Descriptor, declared map[string]Descriptor, observed map[string]Observation) ([]Descriptor, error) {
+// to is refused as well, in a complete view, when the artefact demonstrably reaches
+// the site's declaration (demonstrated): an exemption that outlived its code is a
+// comment nobody can review, and so is an entry whose families all carry a
+// declaration. But a site the artefact never reached is a different fact: the
+// capture is narrow, not the code stale, so the merge records it as
+// deferred-unexercised and lets the run through.
+func attributeDeferred(view View, deferred []Descriptor, declared map[string]Descriptor, observed map[string]Observation, demonstrated map[string]map[string]bool, stats *MergeStats) ([]Descriptor, error) {
 	if len(deferred) == 0 {
 		return nil, nil
 	}
@@ -360,11 +380,41 @@ func attributeDeferred(view View, deferred []Descriptor, declared map[string]Des
 			attributed++
 		}
 		if attributed == 0 && view == ViewComplete {
-			return nil, fmt.Errorf("registry: the naming.dynamic_names entry at %s defers its families to the evidence, and no family in this run's %s evidence is unclaimed: every one the site could name is already declared elsewhere, or the evidence shows none — state the family the construction builds, or remove the entry; an exemption that names nothing is a comment nobody can review",
-				site.Producer, store)
+			if demonstrated[store][ProducerFile(site.Producer)] {
+				return nil, fmt.Errorf("registry: the naming.dynamic_names entry at %s defers its families to the evidence, and no family in this run's %s evidence is unclaimed: every one the site could name is already declared elsewhere, or the evidence shows none — state the family the construction builds, or remove the entry; an exemption that names nothing is a comment nobody can review",
+					site.Producer, store)
+			}
+			// The artefact never reached the site's declaration, so the empty
+			// answer is a fact about the capture, not about the code: record it
+			// as deferred-unexercised instead of calling the entry stale.
+			if stats != nil {
+				stats.DeferredUnexercised = append(stats.DeferredUnexercised, DeferredSite{Store: store, Site: site.Producer})
+			}
 		}
 	}
 	return out, nil
+}
+
+// declaredDemonstrated returns, per store, the declaration files the evidence
+// demonstrably reaches: the producer position of every declared family the
+// evidence observed. It is the merge's view of the same arithmetic
+// registry.Spans does on a finished registry, before the rows exist.
+func declaredDemonstrated(declared map[string]Descriptor, observed map[string]Observation) map[string]map[string]bool {
+	out := map[string]map[string]bool{}
+	for key, d := range declared {
+		if _, seen := observed[key]; !seen {
+			continue
+		}
+		file := ProducerFile(d.Producer)
+		if file == "" {
+			continue
+		}
+		if out[d.Store] == nil {
+			out[d.Store] = map[string]bool{}
+		}
+		out[d.Store][file] = true
+	}
+	return out
 }
 
 // mergeRow applies one run's declarations and evidence to one row.

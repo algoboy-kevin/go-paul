@@ -1,6 +1,8 @@
 package check
 
 import (
+	"bytes"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"sort"
@@ -763,5 +765,142 @@ func TestAuthoredGapNamesTheRowTheFieldAndTheFix(t *testing.T) {
 		if !strings.Contains(v.Fix, want) {
 			t.Fatalf("fix = %q, want it to name %q", v.Fix, want)
 		}
+	}
+}
+
+// TestScopedRowsDoNotMoveTheDeadCount is PD-14's ratchet sentence: a row whose
+// declaration no observed family shares is absent from the capture, not from the
+// estate, so it is counted as scoped and the dead count keeps the rows the
+// artefact could see.
+func TestScopedRowsDoNotMoveTheDeadCount(t *testing.T) {
+	reg := baseRegistry()
+	// One verified family in svc/metrics.go is what keeps that file inside the
+	// artefact's span.
+	reg.Rows["metrics_sibling_total"] = verifiedSeries("svc2", registry.StabilityInternal)
+
+	coveredDead := deadRow("svc3", registry.StabilityInternal)
+	coveredDead.Producer = "svc/metrics.go:40"
+	reg.Rows["covered_dead_total"] = coveredDead
+
+	scoped := deadRow("svc4", registry.StabilityInternal)
+	scoped.Producer = "svc/other.go:10"
+	reg.Rows["scoped_total"] = scoped
+
+	// The base revision holds the same estate, so a partial capture that already
+	// stood may not look like growth.
+	report := runFixture(t, reg, baseRules(t), func(in *Input) { in.Base = baseOf(reg) })
+
+	if report.DeadCount != 1 {
+		t.Fatalf("dead_count = %d, want 1: only the row inside the artefact's span is dead", report.DeadCount)
+	}
+	if report.ScopedCount != 1 {
+		t.Fatalf("scoped_count = %d, want 1: scoped_total is outside the span", report.ScopedCount)
+	}
+	if report.DeadBaseline != 1 || report.DeadDelta != 0 {
+		t.Fatalf("dead_baseline/dead_delta = %d/%+d, want 1/0: coverage may not move the ratchet", report.DeadBaseline, report.DeadDelta)
+	}
+	if !report.OK() {
+		t.Fatalf("failing = %v, want none: the covered death stood at the base revision", findingsOf(report))
+	}
+	found := false
+	for _, notice := range report.Notices {
+		if strings.Contains(notice, "outside what this artefact reached (it covered 3 of 4 rows, 75%)") {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("notices = %v, want the coverage caveat naming 3 of 4 rows", report.Notices)
+	}
+}
+
+// deferredEstate is one declared family the artefact reached and one absent family
+// declared beside a `family: dynamic` site in a file the artefact may or may not
+// have reached.
+func deferredEstate() registry.Registry {
+	row := func(producer string, verdict registry.Verdict) registry.Row {
+		r := verifiedSeries("svc", registry.StabilityInternal)
+		r.Producer = producer
+		r.Sources[0].Verdict = verdict
+		return r
+	}
+	return registry.Registry{SchemaVersion: registry.SchemaVersion, View: registry.ViewComplete, Rows: map[string]registry.Row{
+		"fdn_value": row("portfolio.go:9", registry.VerdictVerified),
+		"fdn_holds": row("strategy.go:7", registry.VerdictMissing),
+	}}
+}
+
+// TestCheckReportsAnUnexercisedDeferral is PD-14's second sentence: a deferred site
+// the artefact never reached is unexercised, not stale, and the state is carried in
+// the report's notices and its --json field.
+func TestCheckReportsAnUnexercisedDeferral(t *testing.T) {
+	report := runFixture(t, deferredEstate(), baseRules(t), func(in *Input) {
+		in.Drift = true
+		in.Descriptors = []registry.Descriptor{
+			{Store: registry.StorePrometheus, Producer: "strategy.go:26", Deferred: true},
+			{Store: registry.StorePrometheus, Name: "fdn_value", Producer: "portfolio.go:9"},
+		}
+		in.Observations = []registry.Observation{{Store: registry.StorePrometheus, Family: "fdn_value", Series: 1}}
+	})
+
+	if len(report.DeferredUnexercised) != 1 || report.DeferredUnexercised[0] != "strategy.go:26" {
+		t.Fatalf("deferred_unexercised = %v, want strategy.go:26", report.DeferredUnexercised)
+	}
+	found := false
+	for _, notice := range report.Notices {
+		if strings.Contains(notice, "strategy.go:26 deferred its families to the evidence") &&
+			strings.Contains(notice, "the deferral is unexercised, not stale") {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("notices = %v, want the unexercised-deferral notice", report.Notices)
+	}
+	// The absent family in strategy.go is outside the span, so it is scoped, not
+	// dead: a narrow capture may not fail the gate.
+	if report.ScopedCount != 1 || report.DeadCount != 0 {
+		t.Fatalf("scoped_count/dead_count = %d/%d, want 1/0", report.ScopedCount, report.DeadCount)
+	}
+	var buf bytes.Buffer
+	if err := report.WriteJSON(&buf); err != nil {
+		t.Fatalf("WriteJSON: %v", err)
+	}
+	var doc struct {
+		DeferredUnexercised []string `json:"deferred_unexercised"`
+	}
+	if err := json.Unmarshal(buf.Bytes(), &doc); err != nil {
+		t.Fatalf("decode the json report: %v\n%s", err, buf.String())
+	}
+	if len(doc.DeferredUnexercised) != 1 || doc.DeferredUnexercised[0] != "strategy.go:26" {
+		t.Fatalf("json deferred_unexercised = %v, want strategy.go:26", doc.DeferredUnexercised)
+	}
+}
+
+// TestCheckCallsADeferralStaleWhenTheArtefactReachedIt keeps the anti-rot half: an
+// artefact that shows a family from the site's own file has demonstrably reached
+// it, so the entry naming nothing is stale and gen refuses it.
+func TestCheckCallsADeferralStaleWhenTheArtefactReachedIt(t *testing.T) {
+	reg := deferredEstate()
+	row := reg.Rows["fdn_holds"]
+	row.Sources[0].Verdict = registry.VerdictVerified
+	reg.Rows["fdn_holds"] = row
+
+	report := runFixture(t, reg, baseRules(t), func(in *Input) {
+		in.Drift = true
+		in.Descriptors = []registry.Descriptor{
+			{Store: registry.StorePrometheus, Producer: "strategy.go:26", Deferred: true},
+			{Store: registry.StorePrometheus, Name: "fdn_holds", Producer: "strategy.go:7"},
+		}
+		in.Observations = []registry.Observation{{Store: registry.StorePrometheus, Family: "fdn_holds", Series: 1}}
+	})
+
+	found := false
+	for _, notice := range report.Notices {
+		if strings.Contains(notice, "strategy.go:26 deferred its families to the evidence") &&
+			strings.Contains(notice, "the deferral is stale") {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("notices = %v, want the stale-deferral notice", report.Notices)
 	}
 }

@@ -79,6 +79,27 @@
           "evidence_run_id": "sha256:check-fixture"
         }
       ]
+    },
+    "health_ratio": {
+      "producer": "svc/metrics.go:17",
+      "producer_group": "svc",
+      "shape": "series",
+      "stability": "internal",
+      "unit": "ratio",
+      "definition": "maintenance margin health ratio",
+      "owner": "svc",
+      "status": "active",
+      "sources": [
+        {
+          "store": "prometheus",
+          "role": "primary",
+          "type": "gauge",
+          "series_observed": 1,
+          "verdict": "verified",
+          "verdict_as_of": "2026-12-14T00:00:00Z",
+          "evidence_run_id": "sha256:check-fixture"
+        }
+      ]
     }
   }
 }

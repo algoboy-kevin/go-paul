@@ -14,6 +14,10 @@ import (
 func deadReport(t *testing.T) Report {
 	t.Helper()
 	reg := baseRegistry()
+	// The artefact verified a family declared in the same file, so it
+	// demonstrably reaches svc/metrics.go and the absent orders_total is a death
+	// rather than a narrow capture.
+	reg.Rows["metrics_sibling_total"] = verifiedSeries("svc2", registry.StabilityInternal)
 	row := reg.Rows["orders_total"]
 	row.Sources[0].Verdict = registry.VerdictMissing
 	reg.Rows["orders_total"] = row

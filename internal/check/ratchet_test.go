@@ -47,6 +47,10 @@ func TestRatchetGrandfathersWhatTheBaseRevisionAlreadyHad(t *testing.T) {
 func TestDeadCountGrowthFailsTheGate(t *testing.T) {
 	base := baseRegistry()
 	reg := baseRegistry()
+	// A verified sibling declared in the same file keeps the artefact's span
+	// over svc/metrics.go: without it the death would be artefact-scoped, and
+	// this test is about the ratchet, not about coverage.
+	reg.Rows["metrics_sibling_total"] = verifiedSeries("svc2", registry.StabilityInternal)
 	row := reg.Rows["orders_total"]
 	row.Sources[0].Verdict = registry.VerdictMissing
 	row.Sources[0].SeriesObserved = intp(0)

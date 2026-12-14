@@ -25,6 +25,14 @@ type JSONReport struct {
 	UnknownCount int      `json:"unknown_count"`
 	IdleRows     []string `json:"idle_rows"`
 
+	// ScopedCount is the rows the evidence does not show that lie outside what the
+	// artefact could speak to: absent from the capture, not absent from the
+	// estate. DeferredUnexercised names the `family: dynamic` sites the artefact
+	// attributed nothing to, so a machine reader can tell an unexercised deferral
+	// from a stale one.
+	ScopedCount         int      `json:"scoped_count"`
+	DeferredUnexercised []string `json:"deferred_unexercised,omitempty"`
+
 	// DeadBaseline and DeadDelta are present only when a base revision was loaded,
 	// because a delta against nothing is not zero, it is unknown.
 	DeadBaseline *int `json:"dead_baseline,omitempty"`
@@ -51,21 +59,23 @@ type JSONViolation struct {
 // AsJSON returns the report as the --json document.
 func (r Report) AsJSON() JSONReport {
 	out := JSONReport{
-		SchemaVersion: 1,
-		OK:            r.OK(),
-		Rows:          r.Rows,
-		View:          r.View,
-		Partial:       r.Partial,
-		DriftChecked:  r.DriftChecked,
-		Ratchet:       r.Ratchet,
-		DeadCount:     r.DeadCount,
-		IdleCount:     r.IdleCount,
-		UnknownCount:  r.UnknownCount,
-		IdleRows:      append([]string{}, r.IdleRows...),
-		Failing:       len(r.Failing()),
-		Grandfathered: len(r.Grandfathered()),
-		Violations:    make([]JSONViolation, 0, len(r.Violations)),
-		Notices:       append([]string{}, r.Notices...),
+		SchemaVersion:       1,
+		OK:                  r.OK(),
+		Rows:                r.Rows,
+		View:                r.View,
+		Partial:             r.Partial,
+		DriftChecked:        r.DriftChecked,
+		Ratchet:             r.Ratchet,
+		DeadCount:           r.DeadCount,
+		IdleCount:           r.IdleCount,
+		UnknownCount:        r.UnknownCount,
+		IdleRows:            append([]string{}, r.IdleRows...),
+		ScopedCount:         r.ScopedCount,
+		DeferredUnexercised: append([]string{}, r.DeferredUnexercised...),
+		Failing:             len(r.Failing()),
+		Grandfathered:       len(r.Grandfathered()),
+		Violations:          make([]JSONViolation, 0, len(r.Violations)),
+		Notices:             append([]string{}, r.Notices...),
 	}
 	if r.Ratchet {
 		baseline, delta := r.DeadBaseline, r.DeadDelta
@@ -125,7 +135,7 @@ func (r Report) WriteText(w io.Writer) error {
 	if r.Partial {
 		b.WriteString("dead_count not judged  idle_count not judged  (a partial view may not call a row dead)\n")
 	} else {
-		fmt.Fprintf(&b, "dead_count %d  idle_count %d  unknown_count %d", r.DeadCount, r.IdleCount, r.UnknownCount)
+		fmt.Fprintf(&b, "dead_count %d  idle_count %d  unknown_count %d  scoped_count %d", r.DeadCount, r.IdleCount, r.UnknownCount, r.ScopedCount)
 		if r.Ratchet {
 			fmt.Fprintf(&b, "  dead_baseline %d  dead_delta %+d", r.DeadBaseline, r.DeadDelta)
 		}

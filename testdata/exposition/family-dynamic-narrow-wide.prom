@@ -1,0 +1,9 @@
+# The same capture, widened: both declared families are present, so the artefact
+# demonstrably reaches strategy.go -- and still names no unclaimed family, which
+# makes the deferred site there stale.
+# HELP fdn_holdings Holdings, in units.
+# TYPE fdn_holdings gauge
+fdn_holdings 12
+# HELP fdn_hedged Hedged position, in units.
+# TYPE fdn_hedged gauge
+fdn_hedged 4

@@ -272,6 +272,18 @@ func runGen(out io.Writer, opts genOptions) error {
 	// where the other exemptions are counted: a number that grows without being
 	// printed is a number nobody reviews.
 	fmt.Fprintf(out, "gen: %d families attributed to dynamic sites (naming.dynamic_names in %s)\n", stats.AttributedFamilies, rulesPath)
+	// A site that deferred its families and got none because the artefact never
+	// reached it is a state a reader has to see: silence from a narrow capture is
+	// not proof that the deferral rotted, and it is not nothing either.
+	for _, site := range stats.DeferredUnexercised {
+		count := storeCount(next, site.Store)
+		fmt.Fprintf(out, "gen: naming.dynamic_names: %s deferred its families to the evidence, and this artefact covered %d of %d rows (%d%%), so nothing was attributed; the deferral is unexercised, not stale\n",
+			site.Site, count.Covered, count.Total(), count.CoveragePercent())
+	}
+	if len(stats.DeferredUnexercised) > 0 {
+		fmt.Fprintf(out, "gen: %d naming.dynamic_names site(s) deferred-unexercised (the artefact does not reach them; the entry is not stale until the evidence covers it)\n",
+			len(stats.DeferredUnexercised))
+	}
 	printEvidence(out, readings)
 	printUnclaimed(out, routed.Unclaimed)
 	printInventory(out, next)
@@ -489,17 +501,51 @@ func printUnclaimed(out io.Writer, unclaimed []evidence.Unclaimed) {
 // printInventory prints one line per store: how many of its data points were
 // verified, how many were missing, and how many nobody looked at, because a store
 // whose adapter never ran is unverified and not dead (R4.5).
+//
+// For a store the run did look at, the line also says how much of the store the
+// artefact could speak to. A narrow capture — one package of a service, one
+// portfolio of a book — leaves every other row `missing`, and a reader who sees
+// only the missing count concludes the estate is dead. The span is the difference
+// between "these rows stopped emitting" and "this artefact never reached them",
+// and it is arithmetic on what the run already knows: no new rule, no new key.
 func printInventory(out io.Writer, r registry.Registry) {
 	counts := registry.Inventory(r)
 	if len(counts) == 0 {
 		return
 	}
 	for _, count := range counts {
-		line := fmt.Sprintf("gen: store %s: %d verified, %d missing, %d declared",
-			count.Store, count.Verified, count.Missing, count.Declared)
 		if count.Declared > 0 {
-			line += " (no adapter ran for this store: declared is not missing)"
+			// No adapter ran for this store, so there is no artefact to speak of a
+			// span: the row is unproven, not absent (R4.5).
+			fmt.Fprintf(out, "gen: store %s: %d verified, %d missing, %d declared (no adapter ran for this store: declared is not missing)\n",
+				count.Store, count.Verified, count.Missing, count.Declared)
+			continue
+		}
+		line := fmt.Sprintf("gen: store %s: %d verified, %d missing of %d %s",
+			count.Store, count.Verified, count.Missing, count.Total(), pluralRows(count.Total()))
+		if count.Covered != count.Total() {
+			line += fmt.Sprintf(" - this artefact covered %d (%d%%): the rest are missing because the evidence is narrow, not because they stopped emitting",
+				count.Covered, count.CoveragePercent())
 		}
 		fmt.Fprintln(out, line)
 	}
+}
+
+// storeCount returns one store's tally, and a zero tally when the registry names
+// that store nowhere.
+func storeCount(r registry.Registry, store string) registry.StoreCount {
+	for _, count := range registry.Inventory(r) {
+		if count.Store == store {
+			return count
+		}
+	}
+	return registry.StoreCount{Store: store}
+}
+
+// pluralRows picks the word that agrees with n.
+func pluralRows(n int) string {
+	if n == 1 {
+		return "row"
+	}
+	return "rows"
 }
