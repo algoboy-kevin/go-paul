@@ -36,6 +36,7 @@ func (c *checker) checkEvents() {
 		for i, source := range row.Sources {
 			if row.Shape == registry.ShapeFact {
 				c.checkEnvelope(name, row, i, source)
+				c.checkEvEnum(name, row, source)
 			}
 			if c.in.Rules.Events.RequireTypedPromotedColumns {
 				c.checkColumnTypes(name, row, i, source)
@@ -85,6 +86,59 @@ func (c *checker) checkColumnTypes(name string, row registry.Row, i int, source 
 				column.Name, source.Store, name, column.Type),
 			Fix: fmt.Sprintf("set rows[%q].sources[%d].columns[%q].type to one of %s",
 				name, i, column.Name, strings.Join(ParquetTypes, ", ")),
+			Source: row.Producer,
+		})
+	}
+}
+
+// checkEvEnum compares the ev enum a fact row declares with the ev counts the
+// evidence recorded for one of its homes (R12.4, R12.5 / S5).
+//
+// The comparison is a set against a count, not two lists: a declared value the
+// home never counted is a value the fact promises and does not carry
+// (event.ev-unobserved), and a value the home counted but the row does not declare
+// is an event the contract does not name (event.ev-undeclared).
+//
+// Only a home that recorded ev_observed is judged. gen writes the field only when
+// its evidence carried a row summary, so its absence means nobody counted rows —
+// silence is not evidence (R12.7, R5.4). seq_gap_count is recorded by gen and not
+// judged in this release (S5).
+func (c *checker) checkEvEnum(name string, row registry.Row, source registry.Source) {
+	if len(row.Ev) == 0 || source.EvObserved == nil {
+		return
+	}
+	declared := make(map[string]bool, len(row.Ev))
+	for _, value := range row.Ev {
+		declared[value] = true
+		if source.EvObserved[value] > 0 {
+			continue
+		}
+		c.add(Violation{
+			Code:    CodeEvUnobserved,
+			Rule:    "R12.4 / S5",
+			Row:     name,
+			Subject: value,
+			Detail: fmt.Sprintf("the fact %q declares the ev value %q but its %s home counted 0 rows carrying it, so the declared value was never observed",
+				name, value, source.Store),
+			Fix: fmt.Sprintf("emit the %q event from the fact's producer, or drop %q from rows[%q].ev if the fact no longer carries it",
+				value, value, name),
+			Source: row.Producer,
+		})
+	}
+	observed := sortedKeys(source.EvObserved)
+	for _, value := range observed {
+		if declared[value] {
+			continue
+		}
+		c.add(Violation{
+			Code:    CodeEvUndeclared,
+			Rule:    "R12.5 / S5",
+			Row:     name,
+			Subject: value,
+			Detail: fmt.Sprintf("the %s home of the fact %q counted %d row%s carrying the ev value %q, and rows[%q].ev does not declare it",
+				source.Store, name, source.EvObserved[value], plural(source.EvObserved[value]), value, name),
+			Fix: fmt.Sprintf("add %q to rows[%q].ev, the closed set of ev values the fact declares, or stop emitting it",
+				value, name),
 			Source: row.Producer,
 		})
 	}
