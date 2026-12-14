@@ -1,0 +1,20 @@
+{
+  "store": "clickhouse",
+  "as_of": "2026-12-14T00:00:00Z",
+  "tables": [
+    {
+      "schema": "analytics",
+      "name": "events",
+      "columns": [
+        {
+          "name": "ts_ns",
+          "type": "Int64"
+        },
+        {
+          "name": "type",
+          "type": "LowCardinality(String)"
+        }
+      ]
+    }
+  ]
+}

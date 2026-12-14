@@ -1,0 +1,43 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/algoboy-kevin/go-paul/.paul/schema/evidence.topics.schema.json",
+  "title": "paul evidence dump - Kafka topic listing",
+  "description": "What `paul gen --evidence kafka=<path>` reads: a topic listing, what `kafka-topics.sh --describe` or a broker's admin export gives an operator. It proves that a topic exists and how many partitions it has. It proves nothing about the events inside it - a topic with no messages still exists, so it never touches a series count - and it does not decide whether the topic carries facts or current state, because a compacted topic is a snapshot and a listing cannot tell. It also cannot prove or disprove a column, so a fact row's declared columns are left unproven rather than called wrong.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["topics"],
+  "properties": {
+    "store": {
+      "description": "Which store this listing came from. Optional: `kafka` is the only one this shape describes, and it is the default.",
+      "type": "string",
+      "enum": ["kafka"]
+    },
+    "as_of": {
+      "description": "When the listing was taken, RFC3339. When present, gen dates the verdicts from this instead of from its own clock.",
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(Z|[+-][0-9]{2}:[0-9]{2})$"
+    },
+    "topics": {
+      "description": "One entry per topic, at least one: an empty listing proves nothing and is refused.",
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["name", "partitions"],
+        "properties": {
+          "name": {
+            "description": "The topic name, which is what a row's locator writes after `topic: `.",
+            "type": "string",
+            "minLength": 1
+          },
+          "partitions": {
+            "description": "How many partitions the topic has, at least one. A listing without it is a name an operator typed rather than a store paul read, so it is refused.",
+            "type": "integer",
+            "minimum": 1
+          }
+        }
+      }
+    }
+  }
+}

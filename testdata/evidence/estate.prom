@@ -1,0 +1,4 @@
+# HELP http_requests_total HTTP requests served.
+# TYPE http_requests_total counter
+http_requests_total{route="/orders"} 1204
+http_requests_total{route="/inventory"} 87

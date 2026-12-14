@@ -1,0 +1,10 @@
+{
+  "store": "kafka",
+  "as_of": "2026-12-14T00:00:00Z",
+  "topics": [
+    {
+      "name": "order-events",
+      "partitions": 12
+    }
+  ]
+}
