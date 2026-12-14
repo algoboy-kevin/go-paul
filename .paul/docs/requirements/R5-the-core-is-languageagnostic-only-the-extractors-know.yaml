@@ -11,7 +11,8 @@ blocked: false
 criteria:
   - id: R5.1
     text: "Given the extractor interface, when a new language extractor is added, then no file outside its package and the single registration point in internal/extract/all changes, because a registration list is one line and a check is not."
-    state: not_run
+    state: passed
+    evidence: '"func TestCatalogueRegistersEachExtractorOnce(t *testing.T) {" -- internal/extract/all/all_test.go:40'
     evidence_level: unit
   - id: R5.2
     text: "Given the Go extractor, when it reads a descriptor, then the row carries producer as file:line."
