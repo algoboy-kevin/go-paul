@@ -197,6 +197,7 @@ func runGen(out io.Writer, opts genOptions) error {
 		view = registry.ViewPartial
 	}
 
+	var stats registry.MergeStats
 	next, err := registry.Merge(previous, registry.Input{
 		View: view,
 		AsOf: asOf,
@@ -206,6 +207,7 @@ func runGen(out io.Writer, opts genOptions) error {
 		Evidence:     evidenceRunIDs(readings),
 		Descriptors:  result.Descriptors,
 		Observations: append(result.Observations, routed.Observations...),
+		Stats:        &stats,
 	})
 	if err != nil {
 		return fmt.Errorf("gen: %w", err)
@@ -265,6 +267,11 @@ func runGen(out io.Writer, opts genOptions) error {
 	// has to be able to see how many rows are waiting for evidence to state
 	// theirs.
 	fmt.Fprintf(out, "gen: %d families with evidence-decided labels (naming.dynamic_names in %s)\n", deferredLabelFamilies(policy.DynamicNames), rulesPath)
+	// A family attributed to a `family: dynamic` site is a row whose name came
+	// from the artefact, not from the source or from a human, so it is counted
+	// where the other exemptions are counted: a number that grows without being
+	// printed is a number nobody reviews.
+	fmt.Fprintf(out, "gen: %d families attributed to dynamic sites (naming.dynamic_names in %s)\n", stats.AttributedFamilies, rulesPath)
 	printEvidence(out, readings)
 	printUnclaimed(out, routed.Unclaimed)
 	printInventory(out, next)
@@ -299,9 +306,16 @@ func handResolved(descriptors []registry.Descriptor) int {
 // It counts families rather than entries: the same family listed at two positions
 // is one row waiting for one label set, and the number is a reader's estimate of how
 // much of the registry is still waiting to be told what it carries.
+//
+// An entry that defers the family name itself (`family: dynamic`) is not counted
+// here: it states no family to key on, its labels are the evidence's by definition,
+// and the families it does produce are counted by the attribution line instead.
 func deferredLabelFamilies(entries []registry.DynamicName) int {
 	families := make(map[string]bool, len(entries))
 	for _, entry := range entries {
+		if entry.DefersFamily() {
+			continue
+		}
 		if entry.Labels.Deferred() {
 			families[entry.Family] = true
 		}

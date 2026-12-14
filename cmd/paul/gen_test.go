@@ -870,3 +870,169 @@ func TestGenDefersALabelSetToTheEvidence(t *testing.T) {
 		}
 	}
 }
+
+// familyDynamicEntries is the allowlist an operator writes for
+// testdata/family-dynamic: one site that defers its family names to the evidence,
+// because the profile supplies them at run time and nobody can state them.
+const familyDynamicEntries = `  dynamic_names:
+    - {file: metrics.go, line: 31, family: dynamic, why: "the profile supplies the family name at run time"}
+`
+
+// familyAmbiguousEntries is the same rule for two deferred sites in one package:
+// the evidence can never say which construction built a family.
+const familyAmbiguousEntries = `  dynamic_names:
+    - {file: metrics.go, line: 18, family: dynamic, why: "the profile supplies the family name at run time"}
+    - {file: metrics.go, line: 28, family: dynamic, why: "the offset profile supplies the family name too"}
+`
+
+// genFamilyDynamicArgs is one gen invocation over a family-dynamic fixture, with the
+// evidence, allowlist, pinned commit and as-of, so only the fixture varies.
+func genFamilyDynamicArgs(t *testing.T, fixture, exposition string, rulesPath, registryPath string) []string {
+	t.Helper()
+	root := repoRoot(t)
+	return []string{
+		"gen",
+		"--root", filepath.Join(root, "testdata", fixture),
+		"--evidence", "prometheus=" + filepath.Join(root, "testdata", "exposition", exposition),
+		"--registry", registryPath,
+		"--schema", filepath.Join(root, ".paul", "schema", "registry.schema.json"),
+		"--rules", rulesPath,
+		"--git-sha", testCommit,
+		"--verdict-as-of", testAsOf,
+	}
+}
+
+// TestGenAttributesEvidenceFamiliesToADynamicSite is `family: dynamic` end to end:
+// the site names nothing, so the two families only the evidence reports become rows
+// under it, with the site as their provenance and the labels the store stated — and
+// the count line says how many families arrived that way.
+func TestGenAttributesEvidenceFamiliesToADynamicSite(t *testing.T) {
+	registryPath := filepath.Join(t.TempDir(), "registry.json")
+	rulesPath := rulesWithDynamicNames(t, familyDynamicEntries)
+
+	stdout, err := run(t, genFamilyDynamicArgs(t, "family-dynamic", "family-dynamic.prom", rulesPath, registryPath)...)
+	if err != nil {
+		t.Fatalf("gen error = %v, want the run to attribute the evidence to the deferred site\n%s", err, stdout)
+	}
+	for _, want := range []string{
+		"2 families attributed to dynamic sites",
+		// The site named no family, so nothing was resolved by hand: the two counts
+		// answer different questions, and an attributed family is the evidence's.
+		"0 names resolved by hand",
+	} {
+		if !strings.Contains(stdout, want) {
+			t.Fatalf("stdout = %q, want it to contain %q", stdout, want)
+		}
+	}
+
+	reg, err := registry.Load(registryPath)
+	if err != nil {
+		t.Fatalf("load the registry: %v", err)
+	}
+	want := map[string]struct {
+		producer string
+		labels   []string
+	}{
+		// The control: a name paul read keeps the producer it always had.
+		"fdyn_latched_total": {producer: "metrics.go:12"},
+		// The two families no declaration claims: each row says a human pointed
+		// paul at the site, so a reader can tell it from a name paul parsed.
+		"fdyn_edge_bps":   {producer: "hand:metrics.go:31", labels: []string{"side", "venue"}},
+		"fdyn_spread_bps": {producer: "hand:metrics.go:31", labels: []string{"venue"}},
+	}
+	if len(reg.Rows) != len(want) {
+		t.Fatalf("rows = %v, want exactly the three families the source and the evidence name", reg.Names())
+	}
+	for name, expected := range want {
+		row, ok := reg.Rows[name]
+		if !ok {
+			t.Fatalf("registry has no row for %q", name)
+		}
+		if row.Producer != expected.producer {
+			t.Fatalf("%s producer = %q, want %q", name, row.Producer, expected.producer)
+		}
+		src := source(t, reg, name, registry.StorePrometheus)
+		if strings.Join(src.Labels, ",") != strings.Join(expected.labels, ",") {
+			t.Fatalf("%s labels = %v, want %v (the set the exposition reported)", name, src.Labels, expected.labels)
+		}
+		if src.Verdict != registry.VerdictVerified {
+			t.Fatalf("%s verdict = %q, want verified: the evidence showed it", name, src.Verdict)
+		}
+	}
+}
+
+// TestGenRefusesTwoDeferredSitesInOnePackage keeps paul from picking a site: with
+// two constructions of the same shape in one package, the evidence says a family
+// exists and never which one built it, so the run refuses and names both.
+func TestGenRefusesTwoDeferredSitesInOnePackage(t *testing.T) {
+	registryPath := filepath.Join(t.TempDir(), "registry.json")
+	rulesPath := rulesWithDynamicNames(t, familyAmbiguousEntries)
+
+	_, err := run(t, genFamilyDynamicArgs(t, "family-dynamic-ambiguous", "family-dynamic.prom", rulesPath, registryPath)...)
+	if err == nil {
+		t.Fatal("gen error = nil, want a refusal for two deferred sites in one package")
+	}
+	for _, want := range []string{
+		"2 naming.dynamic_names entries",
+		"metrics.go:18",
+		"metrics.go:28",
+		"attributes none",
+	} {
+		if !strings.Contains(err.Error(), want) {
+			t.Fatalf("error = %q, want it to contain %q", err, want)
+		}
+	}
+	if _, statErr := os.Stat(registryPath); statErr == nil {
+		t.Fatal("gen wrote a registry for a run it refused")
+	}
+}
+
+// TestGenRefusesADynamicSiteNoEvidenceFamilyFits is the anti-rot half: an entry
+// that defers its families and gets none is an exemption nobody can review, so the
+// run fails naming the site rather than writing nothing.
+func TestGenRefusesADynamicSiteNoEvidenceFamilyFits(t *testing.T) {
+	registryPath := filepath.Join(t.TempDir(), "registry.json")
+	rulesPath := rulesWithDynamicNames(t, familyDynamicEntries)
+
+	_, err := run(t, genFamilyDynamicArgs(t, "family-dynamic", "empty.prom", rulesPath, registryPath)...)
+	if err == nil {
+		t.Fatal("gen error = nil, want a refusal for a deferred site the evidence names nothing for")
+	}
+	for _, want := range []string{
+		"naming.dynamic_names entry at metrics.go:31",
+		"no family in this run's prometheus evidence is unclaimed",
+		"remove the entry",
+	} {
+		if !strings.Contains(err.Error(), want) {
+			t.Fatalf("error = %q, want it to contain %q", err, want)
+		}
+	}
+	if _, statErr := os.Stat(registryPath); statErr == nil {
+		t.Fatal("gen wrote a registry for a run it refused")
+	}
+}
+
+// TestGenRefusesADynamicSiteWhoseFamiliesAreAllDeclared is the other shape of the
+// same rot: the evidence shows families, but every one of them is a parsed
+// declaration, so the deferred site receives nothing and the run refuses instead of
+// passing as if the entry did something.
+func TestGenRefusesADynamicSiteWhoseFamiliesAreAllDeclared(t *testing.T) {
+	registryPath := filepath.Join(t.TempDir(), "registry.json")
+	rulesPath := rulesWithDynamicNames(t, familyDynamicEntries)
+
+	_, err := run(t, genFamilyDynamicArgs(t, "family-dynamic", "family-dynamic-claimed.prom", rulesPath, registryPath)...)
+	if err == nil {
+		t.Fatal("gen error = nil, want a refusal for a deferred site whose families are all declared")
+	}
+	for _, want := range []string{
+		"naming.dynamic_names entry at metrics.go:31",
+		"already declared elsewhere",
+	} {
+		if !strings.Contains(err.Error(), want) {
+			t.Fatalf("error = %q, want it to contain %q", err, want)
+		}
+	}
+	if _, statErr := os.Stat(registryPath); statErr == nil {
+		t.Fatal("gen wrote a registry for a run it refused")
+	}
+}

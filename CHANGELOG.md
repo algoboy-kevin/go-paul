@@ -2,6 +2,39 @@
 
 All notable changes to `paul`. Versions are `MAJOR.MINOR.PATCH`.
 
+## Unreleased (0.1.0) — a family set the evidence names: `family: dynamic`
+
+`naming.dynamic_names` can now defer the family names themselves, not only their label set. An entry whose
+construction builds the families at run time writes `family: dynamic`, and the evidence artefact is the only thing
+that names them — so the registry stops carrying a family nobody can prove. go-mm-driver's strategy collector
+(`metrics/strategy.go:106`, a `NewDesc(sp.Name, …)` in a loop over profiles) is that shape, and the name the previous
+entry had to invent for it was exactly the row this removes.
+
+- `family:` takes the existing full metric family name or the literal word `dynamic`. A deferred entry may carry
+  `labels:` or not — the evidence states the names and the set both, so neither is required.
+- Paul emits no row for a deferred site. `gen` records the site and attributes every family the evidence reports for
+  that store that no declaration (parsed, or another `dynamic_names` entry) claims: each becomes its own row with
+  `producer: hand:<file>:<line>`, `labels` from the exposition, its reported type and series count, and the site's
+  package as `producer_group`. Every run prints `gen: N families attributed to dynamic sites` beside the hand-resolved
+  count; the two answer different questions — one counts names a human wrote, the other names an artefact did.
+- Two deferred sites for one store are refused, naming every `file:line`: the evidence says a family exists and never
+  which construction built it, and picking one would put a name under a site that does not build it. A deferred site
+  that receives nothing is refused too, in a complete view — no unclaimed evidence family, or every family it could
+  have named already declared — because an exemption that names nothing is the same rot as a stale one. A position
+  that names one family and defers the rest is refused, and a deferred entry pointing at a name paul can read is a
+  stale entry like any other.
+- Unlisted positions still refuse with the same `file:line`, and an explicit `family: <name>` entry behaves exactly as
+  it did: only a site nobody could name has changed.
+- `testdata/family-dynamic/` (one `NewDesc` taking `p.name` and `p.labels`, with a static counter as the control) and
+  `testdata/family-dynamic-ambiguous/` (two such sites in one package) are the fixtures;
+  `testdata/exposition/family-dynamic.prom` and `family-dynamic-claimed.prom` are the evidence that names two
+  unclaimed families and none.
+- Measured on `go-mm-driver` at `a77dd1c`, whole tree, one `family: dynamic` entry at `metrics/strategy.go:106`:
+  **196 rows**, **0** names resolved by hand, **2 families attributed to dynamic sites** (both
+  `hand:metrics/strategy.go:106`, labels and series from the exposition). Run against the checked-in golden, which
+  shows no strategy family, the same entry refuses and names the site — so nothing is written until an artefact names
+  the family.
+
 ## Unreleased (0.1.0) — a dynamic name's label set: authored or evidence-decided
 
 `naming.dynamic_names` now states a label set, so a construction whose name *and* labels are built at run time can be

@@ -1,0 +1,13 @@
+# The evidence the family-dynamic fixture asks for: two families no declaration
+# claims, reported by the store with the labels they carry, beside the one family
+# the source declares. A `family: dynamic` entry names neither of the first two --
+# the artefact does.
+# HELP fdyn_edge_bps Edge, in basis points, by side.
+# TYPE fdyn_edge_bps gauge
+fdyn_edge_bps{venue="sim",side="buy"} 1.25
+# HELP fdyn_spread_bps Spread, in basis points.
+# TYPE fdyn_spread_bps gauge
+fdyn_spread_bps{venue="sim"} 2
+# HELP fdyn_latched_total Latch transitions.
+# TYPE fdyn_latched_total counter
+fdyn_latched_total 3
