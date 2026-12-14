@@ -464,3 +464,121 @@ func gitInitCommit(t *testing.T, dir string) {
 		}
 	}
 }
+
+// TestCheckEnforcesPerStoreNaming is PD-10 through the command: a convention stated
+// for one store fails a source in that store naming the store, the row and the field;
+// a convention a store's shape cannot carry, and the unit rule's off-switch, are
+// printed as notices; and a convention stated for one store never reaches another.
+func TestCheckEnforcesPerStoreNaming(t *testing.T) {
+	t.Run("a postgres convention fails its unnamable table and column", func(t *testing.T) {
+		rulesPath := editedRules(t, "  stores: {}\n",
+			"  stores:\n    postgres: {case: snake_case, column_case: camelCase}\n")
+		registryPath := estateWithTenants(t, "Tenants", "plan_type")
+
+		stdout, err := run(t, checkArgs(t, estatePath(t, "exposition.prom"), "--rules", rulesPath, "--registry", registryPath)...)
+		if err != errNotConformant {
+			t.Fatalf("check error = %v, want errNotConformant\n%s", err, stdout)
+		}
+		for _, want := range []string{
+			"FAIL  naming.case  row tenants  subject Tenants",
+			"FAIL  naming.column-case  row tenants  subject plan_type",
+			"sources[0] postgres",
+		} {
+			if !strings.Contains(stdout, want) {
+				t.Fatalf("output does not name the store, the row and the field (%q missing):\n%s", want, stdout)
+			}
+		}
+		// The convention belongs to the postgres store: no prometheus row is
+		// judged by it, and the run fails for the two names above and nothing
+		// else.
+		for _, line := range strings.Split(stdout, "\n") {
+			if strings.HasPrefix(line, "FAIL") && !strings.Contains(line, "row tenants") {
+				t.Fatalf("a convention stated for postgres judged another store:\n%s", stdout)
+			}
+		}
+	})
+
+	t.Run("a rule the store cannot carry and the unit off-switch are notices", func(t *testing.T) {
+		rulesPath := editedRules(t, "  stores: {}",
+			"  stores:\n    prometheus: {column_case: snake_case}")
+
+		stdout, err := run(t, checkArgs(t, estatePath(t, "exposition.prom"), "--rules", rulesPath)...)
+		if err != nil {
+			t.Fatalf("check error = %v, want nil: a notice is not a finding\n%s", err, stdout)
+		}
+		for _, want := range []string{
+			"note  rules.naming.stores.prometheus.column_case is not enforced",
+			"note  rules.naming.allow_dimensionless is true",
+			"naming.unit does not run",
+			"check: pass",
+		} {
+			if !strings.Contains(stdout, want) {
+				t.Fatalf("output does not contain %q:\n%s", want, stdout)
+			}
+		}
+	})
+}
+
+// editedRules writes the check rules fixture with one replacement, so a case states
+// the convention it is about and leaves every other rule as the fixture has it.
+func editedRules(t *testing.T, old, new string) string {
+	t.Helper()
+	body, err := os.ReadFile(filepath.Join(repoRoot(t), "testdata", "check", "rules", "valid.yaml"))
+	if err != nil {
+		t.Fatalf("read the rules fixture: %v", err)
+	}
+	edited := strings.Replace(string(body), old, new, 1)
+	if edited == string(body) {
+		t.Fatalf("the rules fixture does not contain %q", old)
+	}
+	path := filepath.Join(t.TempDir(), "rules.yaml")
+	if err := os.WriteFile(path, []byte(edited), 0o644); err != nil {
+		t.Fatalf("write the rules: %v", err)
+	}
+	return path
+}
+
+// estateWithTenants is the fixture registry plus one postgres snapshot whose table and
+// column names are what the case says, written where check can read it.
+func estateWithTenants(t *testing.T, table, column string) string {
+	t.Helper()
+	doc, err := os.ReadFile(estatePath(t, "registry.json"))
+	if err != nil {
+		t.Fatalf("read the fixture registry: %v", err)
+	}
+	var reg map[string]any
+	if err := json.Unmarshal(doc, &reg); err != nil {
+		t.Fatalf("decode the fixture registry: %v", err)
+	}
+	rows := reg["rows"].(map[string]any)
+	rows["tenants"] = map[string]any{
+		"producer":       "svc/db.go:40",
+		"producer_group": "svc",
+		"shape":          "snapshot",
+		"stability":      "internal",
+		"unit":           "count",
+		"definition":     "one row per tenant account",
+		"owner":          "svc",
+		"status":         "active",
+		"sources": []any{map[string]any{
+			"store":   "postgres",
+			"locator": "public." + table,
+			"role":    "primary",
+			"columns": []any{
+				map[string]any{"name": "id", "type": "string"},
+				map[string]any{"name": column, "type": "string"},
+			},
+			"verdict":       "declared",
+			"verdict_as_of": "2026-12-14T00:00:00Z",
+		}},
+	}
+	edited, err := json.MarshalIndent(reg, "", "  ")
+	if err != nil {
+		t.Fatalf("encode the registry: %v", err)
+	}
+	path := filepath.Join(t.TempDir(), "registry.json")
+	if err := os.WriteFile(path, edited, 0o644); err != nil {
+		t.Fatalf("write the registry: %v", err)
+	}
+	return path
+}

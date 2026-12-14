@@ -12,7 +12,26 @@ naming:
   # Extend with this project's units; the defaults are the ones most projects share.
   unit_suffixes: [_seconds, _bytes, _count, _total, _ratio, _info]
   # A score, a share, a rate: an explicit unit beats a suffix nobody can satisfy.
+  # While this is true the unit rule does not run, and check prints a notice on every
+  # run saying so - a switch a reader believes is a rule is how a convention rots.
   allow_dimensionless: true
+  # The naming conventions below are the shared default, inherited by every store.
+  # A store that names its own homes differently overrides only what it states:
+  #
+  #   stores:
+  #     postgres: {case: snake_case, column_case: snake_case, require_created_at: true}
+  #     parquet:  {column_case: snake_case, require_partition_key: true}
+  #     kafka:    {topic_pattern: '^[a-z][a-z0-9-]*$'}
+  #
+  # Every key in a store block must name a store in stores.allowed, a rule the store's
+  # shape cannot carry prints a notice instead of being dropped, and an empty value is
+  # refused rather than read as "off" (S2).
+  case: ""
+  required_prefix: ""
+  column_case: ""
+  require_created_at: false
+  require_partition_key: false
+  topic_pattern: ""
 
 stability:
   # What we promise a consumer. NOT where the data lives, NOT which team owns it,

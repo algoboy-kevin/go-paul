@@ -58,9 +58,11 @@ type Rules struct {
 	policy registry.Policy
 }
 
-// NamingRules is how a name says what it is. It deliberately carries no rule
-// about units inside a label value: that rule was cut in v0.1.0 because it fired
-// on legitimate labels such as window="5m".
+// NamingRules is how a name says what it is: a shared default, and under `stores`
+// one block per store that overrides what that store's homes are held to.
+//
+// It deliberately carries no rule about units inside a label value: that rule was
+// cut in v0.1.0 because it fired on legitimate labels such as window="5m".
 type NamingRules struct {
 	// CounterSuffix is what a counter's name ends in.
 	CounterSuffix string `yaml:"counter_suffix"`
@@ -72,7 +74,44 @@ type NamingRules struct {
 	// AllowDimensionless lets a name with no unit suffix and no declared unit be
 	// read as a dimensionless measure (a score, a share, a rate) instead of an
 	// error.
+	//
+	// It is a rule switched OFF, so check prints a notice on every run while it is
+	// true: the unit rule does not run for the measures it would otherwise fail,
+	// and a reader who believes it runs is the reason the notice exists.
 	AllowDimensionless bool `yaml:"allow_dimensionless"`
+
+	// Case is the identifier convention for the name a store knows a data point
+	// by: a series family, a table, a topic. Empty states no convention.
+	Case string `yaml:"case"`
+
+	// RequiredPrefix is what that identifier must start with: a namespace, a
+	// subsystem, the word the project wants every name to carry.
+	RequiredPrefix string `yaml:"required_prefix"`
+
+	// ColumnCase is the identifier convention for a column name of a row-shaped
+	// home. It is separate from Case because a column and a table are named by
+	// different people and often in different styles.
+	ColumnCase string `yaml:"column_case"`
+
+	// RequireCreatedAt makes a home whose row shape declares no created_at column
+	// a failure: a snapshot nobody can date cannot be told from a stale one.
+	RequireCreatedAt bool `yaml:"require_created_at"`
+
+	// RequirePartitionKey makes an object-store locator with no Hive-style
+	// `key=value` segment a failure: a dataset read without its partition
+	// dimensions is read as a prefix and slowly becomes wrong.
+	RequirePartitionKey bool `yaml:"require_partition_key"`
+
+	// TopicPattern is the regular expression a topic name must match. It exists
+	// because a topic convention is not a case style: `order-events.v1` is
+	// neither snake_case nor camelCase, and only the project knows the shape.
+	TopicPattern string `yaml:"topic_pattern"`
+
+	// Stores is the per-store half: each block inherits every value above and
+	// overrides only the keys it states (S2). A store that inherits a rule its
+	// homes cannot carry is not a mistake the store made, so only a stated key can
+	// produce an inert-rule notice.
+	Stores map[string]NamingOverride `yaml:"stores"`
 
 	// DynamicNames are the authored exemptions for metric names paul cannot
 	// resolve statically: each vouches for one construction and names the family
@@ -289,6 +328,9 @@ func (r Rules) validate() error {
 	if strings.TrimSpace(r.Naming.CounterSuffix) == "" {
 		return errors.New("naming.counter_suffix is empty: a counter ends in a suffix a reader can trust, such as _total")
 	}
+	if err := r.validateNaming(); err != nil {
+		return err
+	}
 	if r.Budget.MaxLabelsPerFamily <= 0 {
 		return fmt.Errorf("budget.max_labels_per_family is %d: a budget of zero would fail every family, and a missing budget cannot be told from a zero one", r.Budget.MaxLabelsPerFamily)
 	}
@@ -321,16 +363,6 @@ func (r Rules) ForbiddenWordsIn(name string) []string {
 // promise and an experiment.
 func (r Rules) SharedGroupAllowed(group string) bool {
 	return containsString(r.Stability.AllowSharedProducerGroup, group)
-}
-
-// UnitSuffix returns the unit suffix a name ends in, if any.
-func (r Rules) UnitSuffix(name string) (string, bool) {
-	for _, suffix := range r.Naming.UnitSuffixes {
-		if suffix != "" && strings.HasSuffix(name, suffix) {
-			return suffix, true
-		}
-	}
-	return "", false
 }
 
 // UnboundedLabel reports whether a label name has an unbounded value set.

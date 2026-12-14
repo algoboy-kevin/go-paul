@@ -7,6 +7,16 @@ naming:
   counter_suffix: _total
   unit_suffixes: [_seconds, _bytes, _count, _total, _ratio, _info]
   allow_dimensionless: true
+  # The shared naming conventions every store inherits, and the per-store blocks
+  # that override them. Every key is named, so a test that breaks one is a diff of
+  # one line rather than a mystery.
+  case: ""
+  required_prefix: ""
+  column_case: ""
+  require_created_at: false
+  require_partition_key: false
+  topic_pattern: ""
+  stores: {}
 
 stability:
   levels: [public, internal, experimental]
@@ -17,7 +27,7 @@ stability:
   forbidden_words_in_public_names: []
 
 stores:
-  allowed: [prometheus, parquet, postgres, clickhouse]
+  allowed: [prometheus, parquet, postgres, clickhouse, kafka]
   name_is_locator: [prometheus]
   strict_fails_declared_public: true
 
