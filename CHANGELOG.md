@@ -2,7 +2,48 @@
 
 All notable changes to `paul`. Versions are `MAJOR.MINOR.PATCH`.
 
-## Unreleased (0.1.0) — evidence coverage, so a narrow artefact is not a dead estate
+## 0.1.0
+
+First release. A static CLI that keeps a service's telemetry and a committed registry in step, scored against seven
+unrelated domains (market making, CRM, SaaS, social feed, multiplayer game, payments, IoT, batch pipeline) so no single
+project's vocabulary shapes the model.
+
+**The contract.** `.paul/registry.json` holds one row per data point: a row half (`shape`, `stability`, `unit`,
+`definition`, `consumer`, `owner`, `status`, `aggregation`, `window`, `sample_rate`, `retention`, `row_estimated`) and a
+source half per physical home (`store`, `locator`, `role`, `unit_scale`, `cardinality_bound`, plus the generated
+`type`/`labels`/`series_observed`/`columns`/`verdict`/`verdict_as_of`/`evidence_run_id`). Exactly one `primary` source
+per row; every source shares the row's shape. `gen` never writes an authored field.
+
+**Verdicts have three values.** `verified` (an evidence adapter looked and found it), `declared` (nobody could look) and
+`missing` (an adapter looked and it was not there). `declared` is never reported as `missing`: nobody looked is not the
+same as looked and gone.
+
+**Commands.** `gen` writes the registry from Go source plus evidence dumps; `check` fails on drift, stability
+dependencies, budgets, dead rows and naming; `report` renders `docs/INVENTORY.md` and `docs/EVENTS.md`; `inventory`
+emits the catalog as JSON and per-store coverage.
+
+**Evidence.** Four file-based adapters — `prometheus` (a saved `/metrics`), `catalog` (a table catalogue dump),
+`manifest` (an object-store listing), `topics` (a Kafka topic listing). No driver, no connection, no network at runtime.
+
+**Static extraction.** The Go extractor follows a literal slice, a map-literal key set, a cross-file table and a
+label list held in a variable; everything genuinely dynamic refuses with `file:line` instead of guessing. Two authored
+escape hatches cover what a static read cannot: `naming.dynamic_names` for a name (and now its label set), and
+`family: dynamic` where only the evidence can name the families a construction registers at run time. Every exemption
+is counted and printed on every run, and a stale entry is an error.
+
+**Coverage.** A run reports what its evidence could even speak to, so a narrow artefact cannot read as a dead estate,
+and the dead-row ratchet only counts rows the artefact reached.
+
+**CI.** Four jobs: the Go gates plus `david validate`/`check`, paul running on its own repository (check, report
+freshness, the seven contract fixtures), the race detector, and a wave acceptance gate that refuses any branch other
+than `wave/*` from merging into `development` and runs `david gate --phase`.
+
+Known gaps, stated rather than hidden: `diff` (what appeared, vanished or changed unit/type/stability between two
+registry revisions) is 0.2.0; `R7.2` is waived because a `fact` row is its own declared type, so there is no event-type
+registry to disagree with, and `check` prints a notice saying so on every run; pointing paul at a new repository
+produces a large first `check`, because the registry is half generated and half authored.
+
+## 0.1.0 — evidence coverage, so a narrow artefact is not a dead estate
 
 A run whose artefact holds one package of a service and not the rest wrote `18 verified, 67 missing`, and a reader
 concluded the estate was dead. Those rows were not dead: the capture never reached them. `gen`, `inventory --json`
