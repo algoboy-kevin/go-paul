@@ -1,0 +1,42 @@
+{
+  "store": "s3",
+  "as_of": "2026-12-14T00:00:00Z",
+  "objects": [
+    {
+      "path": "s3://lake/orders/dt=2026-12-13/part-0.parquet",
+      "columns": {
+        "schema": "string",
+        "seq": "int64",
+        "ev": "string"
+      },
+      "rows": {
+        "row_count": 600,
+        "ev": {
+          "intent_place": 60,
+          "result": 540
+        },
+        "min_seq": 1,
+        "max_seq": 600,
+        "seq_gap_count": 0
+      }
+    },
+    {
+      "path": "s3://lake/orders/dt=2026-12-14/part-0.parquet",
+      "columns": {
+        "schema": "string",
+        "seq": "int64",
+        "ev": "string"
+      },
+      "rows": {
+        "row_count": 400,
+        "ev": {
+          "intent_place": 40,
+          "result": 360
+        },
+        "min_seq": 601,
+        "max_seq": 1000,
+        "seq_gap_count": 2
+      }
+    }
+  ]
+}

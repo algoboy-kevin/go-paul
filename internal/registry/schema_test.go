@@ -242,3 +242,97 @@ func hasDefect(defects []Defect, path string) bool {
 	}
 	return false
 }
+
+// factSchemaDoc is one fact row that satisfies the schema: the declared identity
+// (schema, ev) and the row-level reading gen records (S5). Each case below is one
+// edit of it.
+const factSchemaDoc = `{
+  "schema_version": 2,
+  "view": "complete",
+  "rows": {
+    "orders": {
+      "shape": "fact",
+      "unit": "count",
+      "status": "active",
+      "schema": "rec1.orders.v1",
+      "ev": ["intent_place", "result"],
+      "sources": [
+        {"store": "s3", "locator": "s3://lake/orders/", "role": "primary",
+         "columns": [{"name": "seq", "type": "int64"}],
+         "verdict": "verified", "verdict_as_of": "2026-12-14T00:00:00Z",
+         "evidence_run_id": "sha256:x", "rows_observed": 1000,
+         "ev_observed": {"intent_place": 100, "result": 900}, "seq_gap_count": 0}
+      ]
+    }
+  }
+}`
+
+// TestSchemaAcceptsTheFactFields pins the five 0.2.0 members the model writes and
+// the row summary the manifest evidence shape documents: a schema that does not
+// name them would fail every gen run that records a row summary.
+func TestSchemaAcceptsTheFactFields(t *testing.T) {
+	defects, err := ValidateDocument(readFile(t, schemaPath(t)), []byte(factSchemaDoc))
+	if err != nil {
+		t.Fatalf("ValidateDocument() error = %v, want nil", err)
+	}
+	if len(defects) != 0 {
+		t.Fatalf("defects = %v, want none: a fact row with a row summary is a shape paul writes", defects)
+	}
+}
+
+// TestSchemaRefusesWhatAFactReadingMustNotSay proves the new members are checked
+// rather than merely named: a negative count, an empty enum, an enum member with
+// no name and an unknown key all have to be defects.
+func TestSchemaRefusesWhatAFactReadingMustNotSay(t *testing.T) {
+	tests := []struct {
+		name    string
+		replace [2]string
+		path    string
+	}{
+		{
+			name:    "a negative row count",
+			replace: [2]string{`"rows_observed": 1000`, `"rows_observed": -1`},
+			path:    "rows.orders.sources[0].rows_observed",
+		},
+		{
+			name:    "a negative sequence gap count",
+			replace: [2]string{`"seq_gap_count": 0`, `"seq_gap_count": -2`},
+			path:    "rows.orders.sources[0].seq_gap_count",
+		},
+		{
+			name:    "an ev count below zero",
+			replace: [2]string{`"result": 900`, `"result": -900`},
+			path:    "rows.orders.sources[0].ev_observed.result",
+		},
+		{
+			name:    "an empty ev enum",
+			replace: [2]string{`"ev": ["intent_place", "result"],`, `"ev": [],`},
+			path:    "rows.orders.ev",
+		},
+		{
+			name:    "an ev member with no name",
+			replace: [2]string{`"ev": ["intent_place", "result"],`, `"ev": ["intent_place", ""],`},
+			path:    "rows.orders.ev[1]",
+		},
+		{
+			name:    "a row key the schema does not name",
+			replace: [2]string{`"schema": "rec1.orders.v1",`, `"schema": "rec1.orders.v1", "events": [],`},
+			path:    "rows.orders.events",
+		},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			doc := strings.Replace(factSchemaDoc, test.replace[0], test.replace[1], 1)
+			if doc == factSchemaDoc {
+				t.Fatalf("the case did not change the document: %q is not in it", test.replace[0])
+			}
+			defects, err := ValidateDocument(readFile(t, schemaPath(t)), []byte(doc))
+			if err != nil {
+				t.Fatalf("ValidateDocument() error = %v, want nil", err)
+			}
+			if !hasDefect(defects, test.path) {
+				t.Fatalf("defects = %v, want one naming %s", defects, test.path)
+			}
+		})
+	}
+}

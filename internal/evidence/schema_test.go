@@ -28,7 +28,7 @@ func TestTheDocumentedShapeDescribesTheFixture(t *testing.T) {
 		{
 			name:     "manifest",
 			schema:   "evidence.manifest.schema.json",
-			fixtures: []string{"manifest.s3.json"},
+			fixtures: []string{"manifest.s3.json", "manifest.rows.json", "manifest.rows-zero.json"},
 		},
 		{
 			name:     "topics",

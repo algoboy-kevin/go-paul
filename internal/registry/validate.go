@@ -46,9 +46,9 @@ func FormatViolations(violations []Violation) string {
 
 // ValidateModel returns every rule the registry breaks that the file alone
 // answers: one primary source, every source sharing the row's shape, a positive
-// unit_scale, columns only on a fact or a snapshot, a dated verdict that is not
-// `declared` while naming evidence, and the authored half a row needs to be
-// usable.
+// unit_scale, columns only on a fact or a snapshot, a fact's schema and ev only
+// on a fact row, a dated verdict that is not `declared` while naming evidence,
+// and the authored half a row needs to be usable.
 //
 // It is separate from ValidateAgainst because these are not configuration: a file
 // that breaks one is wrong on its own.
@@ -98,6 +98,41 @@ func validateRow(name string, row Row) []Violation {
 	}
 	if row.RowEstimated != nil && *row.RowEstimated < 0 {
 		add(-1, "row_estimated", "is %d, want an approximate row count of 0 or more", *row.RowEstimated)
+	}
+
+	// schema and ev are a fact's declared identity (S5): the type's schema
+	// identifier and the closed set of values its ev column carries. A row whose
+	// shape is something else has no rows to fire, so carrying them there is a
+	// shape mistake or a leftover — either way a human has to say which.
+	shape := string(row.Shape)
+	if shape == "" {
+		shape = "unset"
+	}
+	if row.Schema != "" && row.Shape != ShapeFact {
+		add(-1, "schema", "is declared on a row whose shape is %s: schema is the fact type's identifier (rec1.orders.v1) and a fact is the only shape with rows — set shape: fact, or remove the field", shape)
+	}
+	if row.Ev != nil && len(row.Ev) == 0 {
+		// A JSON "ev": [] decodes to an empty list, which the encoding then
+		// drops: the author would believe the enum was recorded and no reader
+		// would ever see it.
+		add(-1, "ev", "is an empty list: list the closed set of values the fact's ev column carries (intent_place, result, …), or leave the field out — an unrecorded enum and an empty one read the same")
+	}
+	if len(row.Ev) > 0 {
+		if row.Shape != ShapeFact {
+			add(-1, "ev", "is declared on a row whose shape is %s: ev is the closed set of values of a fact's ev column — set shape: fact, or remove the field", shape)
+		}
+		seen := map[string]int{}
+		for i, value := range row.Ev {
+			if strings.TrimSpace(value) == "" {
+				add(-1, "ev", "value [%d] is empty: name the value the fact's ev column carries, because an empty enum member cannot be observed and cannot be declared", i)
+				continue
+			}
+			if first, ok := seen[value]; ok {
+				add(-1, "ev", "value [%d] %q repeats value [%d]: the enum is a set, so list each value once", i, value, first)
+				continue
+			}
+			seen[value] = i
+		}
 	}
 
 	if len(row.Sources) == 0 {
