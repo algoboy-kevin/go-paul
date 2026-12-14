@@ -70,7 +70,7 @@ jobs:
         # product. Pinned to a tag so a david release cannot break this gate
         # without a deliberate change here.
         env:
-          DAVID_VERSION: v0.1.0
+          DAVID_VERSION: v1.2.0
         run: |
           GOBIN="$RUNNER_TEMP/bin" go install "github.com/algoboy-kevin/go-david/cmd/david@${DAVID_VERSION}"
           "$RUNNER_TEMP/bin/david" validate
