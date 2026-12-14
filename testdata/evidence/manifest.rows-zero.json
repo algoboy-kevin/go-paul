@@ -1,0 +1,17 @@
+{
+  "store": "s3",
+  "as_of": "2026-12-14T00:00:00Z",
+  "objects": [
+    {
+      "path": "s3://lake/order_cancels/dt=2026-12-14/part-0.parquet",
+      "columns": {
+        "schema": "string",
+        "seq": "int64",
+        "ev": "string"
+      },
+      "rows": {
+        "row_count": 0
+      }
+    }
+  ]
+}

@@ -246,6 +246,15 @@ type Source struct {
 	Verdict        Verdict  `json:"verdict"`
 	VerdictAsOf    string   `json:"verdict_as_of"`
 	EvidenceRunID  string   `json:"evidence_run_id,omitempty"`
+	// RowsObserved, EvObserved and SeqGapCount are the row-level reading of a
+	// fact home (S5, 0.2.0): the rows the evidence artefact counted, the rows
+	// per observed `ev` value, and the sequence gaps it reported. They are
+	// absent — never zero — when the run's evidence had no row summary, which is
+	// why each is a pointer (or a nil map) rather than a plain number: a home
+	// nobody counted must not read as a home that counted nothing.
+	RowsObserved *int           `json:"rows_observed,omitempty"`
+	EvObserved   map[string]int `json:"ev_observed,omitempty"`
+	SeqGapCount  *int           `json:"seq_gap_count,omitempty"`
 }
 
 // Family returns the name this source addresses inside its store. A row may be
@@ -324,6 +333,13 @@ type Row struct {
 	Retention    string   `json:"retention,omitempty"`
 	SampleRate   *float64 `json:"sample_rate,omitempty"`
 	RowEstimated *int     `json:"row_estimated,omitempty"`
+	// Schema and Ev are the fact's declared identity (S5, 0.2.0): the fact
+	// type's schema identifier (`rec1.orders.v1`) and the closed set of values
+	// its `ev` column may carry. Both are authored, and a row whose shape is not
+	// fact may not carry them: a series has no rows to fire and a snapshot is
+	// current state rather than something that happened.
+	Schema string   `json:"schema,omitempty"`
+	Ev     []string `json:"ev,omitempty"`
 
 	// Sources is one entry per physical home: exactly one primary, any number of
 	// replicas. Non-empty on every row a reader can trust.

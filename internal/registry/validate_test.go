@@ -393,3 +393,97 @@ func TestSortedIsStable(t *testing.T) {
 		}
 	}
 }
+
+// validFactRow is a fact row that breaks no rule: one S3 home, the declared
+// schema identifier, the closed ev enum and the row-level reading gen records
+// (S5).
+func validFactRow() Row {
+	return Row{
+		Shape: ShapeFact, Unit: "count", Stability: StabilityInternal, Status: StatusActive,
+		Schema: "rec1.orders.v1", Ev: []string{"intent_place", "result"},
+		Sources: []Source{{
+			Store: "s3", Locator: "s3://lake/orders/", Role: RolePrimary,
+			Columns: []Column{{Name: "seq", Type: "int64"}},
+			Verdict: VerdictVerified, VerdictAsOf: "2026-12-14T00:00:00Z", EvidenceRunID: "sha256:evidence",
+			RowsObserved: intPtr(1000), EvObserved: map[string]int{"intent_place": 100, "result": 900},
+			SeqGapCount: intPtr(0),
+		}},
+	}
+}
+
+// TestValidateModelAcceptsAFactRow is the control for the cases below: schema,
+// ev and the row-level reading are legal on a fact, so every refusal that follows
+// is caused by the one field it changes.
+func TestValidateModelAcceptsAFactRow(t *testing.T) {
+	if violations := ValidateModel(registryWith(validFactRow())); len(violations) != 0 {
+		t.Fatalf("ValidateModel() = %v, want no violations on a valid fact row", violations)
+	}
+}
+
+// TestValidateModelRefusesAFactFieldOnANonFactRow covers S5's authored half: the
+// schema identifier and the ev enum are a fact's identity, so a row whose shape
+// is something else may not carry them, and an enum member has to be a name.
+func TestValidateModelRefusesAFactFieldOnANonFactRow(t *testing.T) {
+	tests := []struct {
+		name   string
+		mutate func(row *Row)
+		field  string
+		want   string
+	}{
+		{
+			name:   "a schema on a series row",
+			mutate: func(row *Row) { row.Shape = ShapeSeries },
+			field:  "schema",
+			want:   "set shape: fact",
+		},
+		{
+			name:   "a schema on a snapshot row",
+			mutate: func(row *Row) { row.Shape = ShapeSnapshot },
+			field:  "schema",
+			want:   "shape is snapshot",
+		},
+		{
+			name:   "a schema on a row nobody gave a shape",
+			mutate: func(row *Row) { row.Shape = ""; row.Status = StatusProposed },
+			field:  "schema",
+			want:   "shape is unset",
+		},
+		{
+			name:   "an ev enum on a snapshot row",
+			mutate: func(row *Row) { row.Shape = ShapeSnapshot },
+			field:  "ev",
+			want:   "ev column",
+		},
+		{
+			name:   "an ev value that is empty",
+			mutate: func(row *Row) { row.Ev = []string{"intent_place", " "} },
+			field:  "ev",
+			want:   "value [1] is empty",
+		},
+		{
+			name:   "an ev value listed twice",
+			mutate: func(row *Row) { row.Ev = []string{"intent_place", "result", "result"} },
+			field:  "ev",
+			want:   `repeats value [1]`,
+		},
+		{
+			name:   "an ev list with no values",
+			mutate: func(row *Row) { row.Ev = []string{} },
+			field:  "ev",
+			want:   "is an empty list",
+		},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			row := validFactRow()
+			test.mutate(&row)
+			violations := ValidateModel(registryWith(row))
+			for _, violation := range violations {
+				if violation.Field == test.field && strings.Contains(violation.Problem, test.want) {
+					return
+				}
+			}
+			t.Fatalf("ValidateModel() = %v, want a %q violation naming %q", violations, test.field, test.want)
+		})
+	}
+}
