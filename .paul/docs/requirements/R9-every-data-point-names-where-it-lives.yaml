@@ -21,8 +21,9 @@ criteria:
     evidence_level: unit
   - id: R9.3
     text: "Given a registry, when inventory --by-store runs, then it reports per store how many data points are verified, declared and missing, so a reader can see which of their stores is unverified instead of assuming all of them are watched."
-    state: not_run
-    evidence_level: unit
+    state: passed
+    evidence: '"if store.Verified != 0 || store.Declared != 2 {" -- cmd/paul/report_test.go:214'
+    evidence_level: integration
   - id: R9.4
     text: "Given a row whose canonical unit differs from a source's physical scale, when the source is read, then unit_scale states the multiplier, and a missing scale where the store's evidence reports different units is a finding."
     state: passed

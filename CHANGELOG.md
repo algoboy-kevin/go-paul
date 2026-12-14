@@ -2,6 +2,39 @@
 
 All notable changes to `paul`. Versions are `MAJOR.MINOR.PATCH`.
 
+## Unreleased (0.1.0) — `paul report` and the inventory
+
+`paul report` renders the human catalog from the committed registry and writes
+`.paul/docs/INVENTORY.md` and `.paul/docs/EVENTS.md`; `paul inventory --json [--by-store]` emits the same rows as
+one versioned object. Both are views of the registry, not a second contract: they decide no stability, no verdict
+and no store, and `report` writes nothing else.
+
+- `INVENTORY.md` lists every `series`, `snapshot` and not-yet-shaped row in **one section per stability level**
+  (`public`, `internal`, `experimental`), never in sections named after a domain's layers. A row whose promise
+  nobody has authored renders under a clearly-marked `unassigned` section with `unassigned` in its fields — a
+  catalog that hides a row is worse than one that admits it is unauthored, and `check` is what fails it (R3).
+- Per row the index shows name, shape, unit, `status` and `verdict` as **two columns**, owner and consumer, so a
+  reader can tell "declared and idle" from "declared and dead" without opening the definition. The entry below it
+  carries the definition, the generated provenance (`producer`, `producer_group`), the optional authored half
+  (`aggregation`, `window`, `sample_rate` where it is not 1, `retention`, `row_estimated`), and one line per
+  physical home: role, store, locator, verdict, `verdict_as_of`, `unit_scale`, and — for a series — type, labels,
+  `series_observed` and `cardinality_bound`; a snapshot's typed `columns` get their own table per home.
+- `EVENTS.md` lists every `fact` with the envelope (its fields come from `rules.events.required_envelope`, read
+  through the loader `check` uses, so the document cannot drift from the rule the checker enforces), how many fact
+  homes carry each field, and the typed columns of each home with the envelope ones marked: a reader can join a
+  tape without opening the code.
+- A Prometheus home renders its coordinates as the family the store knows (`metrics: <family>`) instead of a dash:
+  Prometheus is the store whose name is already the locator, and a locator column that says "none" for the one
+  store paul can verify defeats the point of the column.
+- `paul inventory --json` writes `{inventory_version, registry_schema_version, view, rows}` — the rows are the
+  registry's own, so no field appears that the registry does not declare — and `--by-store` adds, per store, how
+  many data points are `verified`, `declared` and `missing`. A store with nothing verified is listed with a zero
+  rather than omitted (R9.3), and the Markdown says the same sentence out loud.
+- Rendering is deterministic: the same registry produces byte-identical files and JSON, so a regenerated report is
+  either a no-op or a reviewable diff. Goldens under `testdata/report/` prove it, and a test re-renders the
+  repository's own `.paul/docs/` so a stale catalog is a red test.
+- No new dependency: the renderer is `internal/report` over `internal/registry`, and the two commands are thin.
+
 ## Unreleased (0.1.0) — the store model
 
 A row is now a **row half** (what the data point is) plus a multi-home **`sources[]` half** (where it physically
