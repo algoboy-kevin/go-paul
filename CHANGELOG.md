@@ -2,6 +2,15 @@
 
 All notable changes to `paul`. Versions are `MAJOR.MINOR.PATCH`.
 
+## 0.1.1 — `paul version` tells the truth on an installed build
+
+`go install github.com/algoboy-kevin/go-paul/cmd/paul@v0.1.0` produced a binary that answered `0.0.0-dev` to
+`paul version`: only the GoReleaser build stamps the version, and the go command's own module version was ignored.
+
+`version.String` now falls back to the module version the toolchain recorded in the binary before it reports the
+development value, so a tagged `go install` says the tag it was installed from, a working-tree build still says
+`0.0.0-dev` (or `+dirty`), and a release build keeps its stamp.
+
 ## 0.1.0
 
 First release. A static CLI that keeps a service's telemetry and a committed registry in step, scored against seven
