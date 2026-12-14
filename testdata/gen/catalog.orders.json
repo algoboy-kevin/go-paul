@@ -1,0 +1,40 @@
+{
+  "store": "postgres",
+  "as_of": "2026-12-14T00:00:00Z",
+  "tables": [
+    {
+      "schema": "public",
+      "name": "orders",
+      "columns": [
+        {
+          "name": "schema",
+          "type": "text"
+        },
+        {
+          "name": "run_id",
+          "type": "text"
+        },
+        {
+          "name": "seq",
+          "type": "int8"
+        },
+        {
+          "name": "wall_ns",
+          "type": "int8"
+        },
+        {
+          "name": "mono_ns",
+          "type": "int8"
+        },
+        {
+          "name": "venue",
+          "type": "text"
+        },
+        {
+          "name": "symbol",
+          "type": "text"
+        }
+      ]
+    }
+  ]
+}

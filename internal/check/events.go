@@ -49,13 +49,58 @@ func (c *checker) checkEvents() {
 	}
 }
 
+// checkEnvelopeUnset refuses an estate that has a fact home while the rule set
+// states no envelope (R10.1, S3).
+//
+// It is an estate-level question, not a per-fact one, and it runs before the
+// per-fact checks in checkEvents: every envelope finding below compares a home
+// against this list, so an estate with no list has nothing for them to compare.
+//
+// The envelope is the project's own list and paul ships it commented out, so an
+// unset key is readable and correct for a repository with no fact home. The state
+// that cannot be checked is a fact home with no envelope: a row of it cannot be
+// ordered, joined or typed, and every envelope finding below would silently have
+// nothing to compare against. One finding for the whole estate, because the fix is
+// one edit of one file, and it is addressed to the key rather than to a row: the
+// missing envelope is the rule set's, not one row's.
+func (c *checker) checkEnvelopeUnset() {
+	if len(c.in.Rules.Events.RequiredEnvelope) > 0 {
+		return
+	}
+	facts := 0
+	for _, name := range c.in.Registry.Names() {
+		if c.in.Registry.Rows[name].Shape == registry.ShapeFact {
+			facts++
+		}
+	}
+	if facts == 0 {
+		// No fact home: the shipped file is exactly right for this estate, so
+		// there is nothing to refuse (R10.1, R10.5).
+		return
+	}
+	c.add(Violation{
+		Code:    CodeEnvelopeUnset,
+		Rule:    "R10.1 / S3 / rules.events.required_envelope",
+		Subject: "events.required_envelope",
+		Detail: fmt.Sprintf("the rule set states no events.required_envelope and the registry declares %d fact row%s: the value .paul/rules.yaml ships, [schema, run_id, seq, wall_ns, mono_ns], is a commented example paul does not impose, so write the columns your recorder writes here or take this project's list from paul gen",
+			facts, plural(facts)),
+		Fix: "write the columns your recorder writes, e.g. events: required_envelope: [schema, run_id, seq, wall_ns, mono_ns]; or get this project's list from its own fact homes with paul gen --evidence <store>=<path> (paul gen --envelope k1,k2,... states it) and paste the line gen prints into .paul/rules.yaml",
+	})
+}
+
 // checkEnvelope reports each required envelope column a fact's source does not
-// declare (R7.1).
+// declare (R7.1, R10.6).
+//
+// The list it walks is the project's own (rules.events.required_envelope), read
+// from the loaded rule set: a built-in list here would be a second contract, and
+// the detail names the list so a reader of the finding can see what the project
+// declared without opening the rule set.
 func (c *checker) checkEnvelope(name string, row registry.Row, i int, source registry.Source) {
 	have := make(map[string]bool, len(source.Columns))
 	for _, column := range source.Columns {
 		have[column.Name] = true
 	}
+	envelope := "[" + strings.Join(c.in.Rules.Events.RequiredEnvelope, ", ") + "]"
 	for _, field := range c.in.Rules.Events.RequiredEnvelope {
 		if field == "" || have[field] {
 			continue
@@ -65,8 +110,8 @@ func (c *checker) checkEnvelope(name string, row registry.Row, i int, source reg
 			Rule:    "R7.1 / rules.events.required_envelope",
 			Row:     name,
 			Subject: field,
-			Detail: fmt.Sprintf("the %s home of the fact %q declares no %q column, so a row of it cannot be ordered, typed or joined on that field",
-				source.Store, name, field),
+			Detail: fmt.Sprintf("the %s home of the fact %q declares no %q column of this project's events.required_envelope %s, so a row of it cannot be ordered, typed or joined on that field",
+				source.Store, name, field, envelope),
 			Fix: fmt.Sprintf("add {\"name\": %q, \"type\": \"int64\"} to rows[%q].sources[%d].columns (or the type the payload really carries)",
 				field, name, i),
 			Source: row.Producer,

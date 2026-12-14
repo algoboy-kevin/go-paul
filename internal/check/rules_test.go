@@ -95,13 +95,11 @@ func TestLoadRulesRefusesWhatItCannotActOn(t *testing.T) {
 			want: "budget.max_series_per_family",
 		},
 		{
-			name: "no envelope",
-			old:  "required_envelope: [ts_ns, mono_ns, seq, run_id, type, payload]",
-			new:  "required_envelope: []",
-			want: "events.required_envelope is empty",
-		},
-		{
-			name: "no status vocabulary",
+			// The envelope is the project's own list and the shipped file carries it
+			// as a commented example, so an unset key loads: the refusal is check's
+			// (event.envelope-unset), and only a registry can raise it. See
+			// TestLoadRulesAcceptsAnUnsetEnvelope below.
+			name: "a status vocabulary nobody can assign",
 			old:  "allowed: [active, idle, deprecated, proposed]",
 			new:  "allowed: []",
 			want: "status.allowed is empty",
@@ -232,5 +230,71 @@ func TestLoadRulesShipsNoForbiddenWordOfItsOwn(t *testing.T) {
 		if words := rules.ForbiddenWordsIn(name); len(words) != 0 {
 			t.Fatalf("ForbiddenWordsIn(%q) = %v, want none: an empty list forbids nothing", name, words)
 		}
+	}
+}
+
+// TestLoadRulesAcceptsAnUnsetEnvelope is R10's load-time half (S3): the envelope is
+// the project's own list, so an unset key is readable — the shipped file carries it
+// commented out and a repository with no fact home keeps that file as shipped. The
+// state that cannot be checked is refused by the run that sees a registry
+// (event.envelope-unset), never here, because only the registry says whether a fact
+// home exists. Commenting the key out must not switch the rest of the block off.
+func TestLoadRulesAcceptsAnUnsetEnvelope(t *testing.T) {
+	cases := []struct {
+		name string
+		old  string
+		new  string
+	}{
+		{
+			name: "an explicitly empty list",
+			old:  "required_envelope: [ts_ns, mono_ns, seq, run_id, type, payload]",
+			new:  "required_envelope: []",
+		},
+		{
+			name: "the key commented out as the shipped file carries it",
+			old:  "  required_envelope: [ts_ns, mono_ns, seq, run_id, type, payload]",
+			new:  "  # required_envelope: [schema, run_id, seq, wall_ns, mono_ns]",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			body := strings.Replace(rulesFixture(t), tc.old, tc.new, 1)
+			if body == rulesFixture(t) {
+				t.Fatalf("the case did not change the fixture: %q is not in it", tc.old)
+			}
+			rules, err := loadRulesText(t, body)
+			if err != nil {
+				t.Fatalf("LoadRules refused an unset events.required_envelope: %v (S3: the key is accepted unset and check refuses a fact home without one)", err)
+			}
+			if len(rules.Events.RequiredEnvelope) != 0 {
+				t.Fatalf("required_envelope = %v, want none: nothing stated an envelope", rules.Events.RequiredEnvelope)
+			}
+			if !rules.Events.RequireDeclaredType || !rules.Events.RequireTypedPromotedColumns {
+				t.Fatalf("the other events keys were switched off with the envelope: %+v", rules.Events)
+			}
+		})
+	}
+}
+
+// TestLoadRulesReadsTheShippedEnvelopeAsUnset is the file this repository ships: its
+// events.required_envelope is an illustration, so the loader must report no envelope
+// rather than the example's columns. An example that parsed would be paul imposing
+// exactly the default envelope R10 says it must not, and go-paul's own estate would
+// carry a list no recorder of its ever wrote (R10, S3).
+func TestLoadRulesReadsTheShippedEnvelopeAsUnset(t *testing.T) {
+	path := filepath.Join("..", "..", ".paul", "rules.yaml")
+	rules, err := LoadRules(path)
+	if err != nil {
+		t.Fatalf("LoadRules(%s) error = %v, want the shipped rule set to load", path, err)
+	}
+	if len(rules.Events.RequiredEnvelope) != 0 {
+		t.Fatalf("the shipped rule set states required_envelope = %v, want it unset: the example is commented out and paul imposes no envelope", rules.Events.RequiredEnvelope)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read %s: %v", path, err)
+	}
+	if !strings.Contains(string(data), "#   required_envelope: [schema, run_id, seq, wall_ns, mono_ns]") {
+		t.Fatalf("%s carries no commented example line: the file must show what a project's own envelope looks like", path)
 	}
 }

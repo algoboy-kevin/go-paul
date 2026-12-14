@@ -212,8 +212,14 @@ type BudgetRules struct {
 
 // EventRules is the one envelope every fact carries, whatever store holds it.
 type EventRules struct {
-	// RequiredEnvelope is the column set a fact cannot be joined without. A venue,
-	// a tenant or a device is a project's promoted column, never an envelope field.
+	// RequiredEnvelope is the column set a fact cannot be joined without. It is
+	// the PROJECT's list: paul ships it commented out as an example, gen proposes
+	// it from the project's own fact homes, and the key is accepted unset at load
+	// (S3, R10) so a repository with no fact home can keep the shipped file.
+	//
+	// The judge is check, not this loader: an estate with at least one shape: fact
+	// row and no envelope here fails with event.envelope-unset (R10.1), because a
+	// fact home cannot be checked against an envelope this project never chose.
 	RequiredEnvelope []string `yaml:"required_envelope"`
 
 	// RequireDeclaredType is read and carried but enforced nowhere in v0.1.0: the
@@ -337,9 +343,12 @@ func (r Rules) validate() error {
 	if r.Budget.MaxSeriesPerFamily <= 0 {
 		return fmt.Errorf("budget.max_series_per_family is %d: a budget of zero would fail every family, and a missing budget cannot be told from a zero one", r.Budget.MaxSeriesPerFamily)
 	}
-	if len(r.Events.RequiredEnvelope) == 0 {
-		return errors.New("events.required_envelope is empty: a fact nobody can order, join or type has no envelope")
-	}
+	// events.required_envelope is deliberately NOT judged here: the envelope is the
+	// project's own list, the shipped file carries it commented out, and an estate
+	// with no fact home may keep that file as shipped (S3). The state that cannot
+	// be checked - a fact home with no envelope - is a finding of the run that sees
+	// the registry (event.envelope-unset, R10.1), because only the registry says
+	// whether a fact home exists.
 	if len(r.Status.Allowed) == 0 {
 		return errors.New("status.allowed is empty: name the values a row may carry, such as active and idle")
 	}

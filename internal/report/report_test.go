@@ -616,3 +616,44 @@ func equal(got, want []string) bool {
 	}
 	return true
 }
+
+// TestRenderSaysNoEnvelopeIsDeclaredWhenTheRuleSetStatesNone is S3's report half
+// (R10): the envelope is the project's own list, so an unset key renders that fact —
+// and never a built-in list, which would be a second contract the rule set does not
+// hold and a column the project's recorder may never have written.
+func TestRenderSaysNoEnvelopeIsDeclaredWhenTheRuleSetStatesNone(t *testing.T) {
+	unset := report.Render(estate(), report.Options{})
+	document := string(unset.Events)
+
+	for _, want := range []string{
+		"## The envelope",
+		"The rule set states no envelope",
+		"event.envelope-unset",
+	} {
+		if !strings.Contains(document, want) {
+			t.Fatalf("EVENTS.md does not contain %q:\n%s", want, document)
+		}
+	}
+	// Not one row of a built-in envelope table: with no envelope declared, the only
+	// thing EVENTS.md may say about it is that the rule set states none.
+	for _, forbidden := range []string{"Every fact carries these columns", "| field | type | declared by |"} {
+		if strings.Contains(document, forbidden) {
+			t.Fatalf("EVENTS.md prints %q with no envelope declared: paul imposes no envelope (R10)", forbidden)
+		}
+	}
+	// The set case is the other half: the same registry with a list renders the table
+	// from that list alone, so the difference is the rule set and nothing else. Only
+	// the envelope section is inspected: a fact's own column table names its columns
+	// whatever the rule set says.
+	stated := string(report.Render(estate(), report.Options{Envelope: []string{"schema", "wall_ns"}}).Events)
+	envelopeSection := stated
+	if i := strings.Index(stated, "\n## public"); i > 0 {
+		envelopeSection = stated[:i]
+	}
+	if !strings.Contains(envelopeSection, "| schema |") || !strings.Contains(envelopeSection, "| wall_ns |") {
+		t.Fatalf("EVENTS.md does not render the stated envelope's fields:\n%s", envelopeSection)
+	}
+	if strings.Contains(envelopeSection, "| ts_ns |") {
+		t.Fatalf("EVENTS.md renders ts_ns in the envelope table, which the stated envelope does not name: the table is the rule set's list:\n%s", envelopeSection)
+	}
+}
