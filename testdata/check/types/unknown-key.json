@@ -1,0 +1,12 @@
+{
+  "types": [
+    {
+      "type": "R1",
+      "schema": "svc.job_runs.v1",
+      "colums": [
+        {"name": "run_id", "type": "string"}
+      ],
+      "ev": ["intent_place", "result"]
+    }
+  ]
+}

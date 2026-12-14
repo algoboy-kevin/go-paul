@@ -12,20 +12,11 @@ row and a human decides to keep it.
 
 ## The envelope
 
-Every fact carries these columns, whichever store holds it (R7.1). The list is
-`rules.events.required_envelope`; the type is what the registry declares for it, and
-"declared by" counts the fact homes that actually carry it.
-
-| field | type | declared by |
-| --- | --- | --- |
-| ts_ns | - | 0 of 0 |
-| mono_ns | - | 0 of 0 |
-| seq | - | 0 of 0 |
-| run_id | - | 0 of 0 |
-| type | - | 0 of 0 |
-| payload | - | 0 of 0 |
-
-No fact home exists yet, so no home declares these columns.
+The rule set states no envelope: `.paul/rules.yaml` ships `events.required_envelope` as a
+commented example and paul imposes no envelope of its own. `paul check` refuses a
+registry that declares a fact while the key is unset (`event.envelope-unset`, R10.1).
+Take this project's list from its own fact homes with `paul gen` and write it into the
+rule set.
 
 ## public
 

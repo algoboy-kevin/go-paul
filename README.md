@@ -60,14 +60,41 @@ and would have meant nothing in the other six use cases.
 
 ## Commands
 
+| command | does | flags |
+|---|---|---|
+| `gen` | write `.paul/registry.json` from the source tree and the evidence dumps | `--evidence <store>=<path>` (repeatable), `--lang go\|scrape`, `--root`, `--registry`, `--rules`, `--schema`, `--git-sha`, `--verdict-as-of` |
+| `check` | verify the registry against the evidence and the rules | `--diff <rev>`, `--lang`, `--root`, `--registry`, `--rules`, `--schema`, `--json`, `--strict` |
+| `report` | render `INVENTORY.md` and `EVENTS.md` from the registry | `--docs`, `--registry`, `--rules` |
+| `inventory` | print the catalog as JSON, or per-store coverage | `--json`, `--by-store`, `--registry` |
+| `version` | print the build you are running | — |
+
+`--exposition` still works as a deprecated alias for `--evidence prometheus=…` and warns once; it is removed in the
+next release.
+
+Every command takes the same three paths by default — `.paul/registry.json`, `.paul/rules.yaml` and
+`.paul/schema/registry.schema.json` — so from the repository root none of them needs a flag:
+
 ```
-paul gen --evidence prometheus=./metrics.txt     build or refresh the registry from code and evidence
-paul check                                       conformance: drift, stability, units, cardinality, dead rows
-paul check --diff <rev>                          the ratchet: only violations this change introduces
-paul report                                      regenerate docs/INVENTORY.md and EVENTS.md
-paul inventory --json --by-store                 the registry as JSON, and what exists in which store
-paul diff <revA> [<revB>]                        what appeared, vanished, changed unit, type or stability
+paul gen --lang go --root . --evidence prometheus=./metrics.txt
+paul check
+paul report
+paul inventory --by-store
 ```
+
+## Help
+
+```
+paul --help              every command, the model in one paragraph, and the exit codes
+paul <command> --help    the flags and the behaviour of one command
+paul version             the build, as the toolchain recorded it
+```
+
+Exit codes are the same for every command, so a pipeline needs no parser: **0** nothing to report, **1** findings
+(drift, a rule broken), **2** a usage or configuration error. `check --json` emits the same findings as one document
+when a script would rather not parse the text.
+
+What `diff` will add in 0.2.0 — what appeared, vanished, or changed unit, type or stability between two registry
+revisions — is **not** in this release, and the command does not exist yet.
 
 ## Continuous integration
 

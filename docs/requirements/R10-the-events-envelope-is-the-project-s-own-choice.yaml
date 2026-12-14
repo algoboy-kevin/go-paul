@@ -1,0 +1,91 @@
+id: R10
+title: "The events envelope is the project's own choice and gen proposes it"
+statement: "When a project checks facts with events.required_envelope unset, check shall refuse it naming events.required_envelope, the example line and both ways to obtain the project's own envelope, and when paul gen is given --envelope or the evidence of the project's fact homes it shall propose that envelope without paul shipping one of its own."
+rationale: "A default envelope the tool ships is the tool's shape leaking into a recorder: [ts_ns, mono_ns, seq, run_id, type, payload] assumes a type column and a payload blob that rec1 does not write (it writes schema and wall_ns and typed columns). The envelope is a property of the project's recorder, so the shipped rule is an illustration and the project's own list comes from gen."
+priority: should
+phase: "0.2.0"
+state: draft
+features: [F5]
+needs: [R7]
+blocked: false
+criteria:
+  - id: R10.1
+    text: "Given a rule set copied from paul's shipped .paul/rules.yaml with events.required_envelope unset, when check reads an estate that has a fact home, then it fails with event.envelope-unset naming events.required_envelope, the commented example line and both fixes (write the columns your recorder writes, or ask paul gen for the list)."
+    state: passed
+    evidence: '"if v.Code != "event.envelope-unset" {" -- cmd/paul/check_events_envelope_test.go:56'
+    evidence_level: integration
+  - id: R10.2
+    text: "Given an estate whose fact homes all declare the columns schema, run_id, seq, wall_ns, mono_ns, when paul gen is given evidence and no --envelope, then its output carries the proposal line gen: events.required_envelope: [schema, run_id, seq, wall_ns, mono_ns] and no file is written with that value."
+    state: passed
+    evidence: '"want := "gen: events.required_envelope: [schema, run_id, seq, wall_ns, mono_ns]"" -- cmd/paul/gen_envelope_test.go:91'
+    evidence_level: integration
+  - id: R10.3
+    text: "Given paul gen is given --envelope k1,k2,..., when a fact home's evidence lacks one of those columns, then gen returns an error naming the row, the home, the missing column and the columns the home reports."
+    state: passed
+    evidence: '"for _, want := range []string{"venue", "fills", "s3", "s3://lake/fills/dt=*/", "schema, run_id, seq, wall_ns, mono_ns, size_bytes", "--envelope"} {" -- cmd/paul/gen_envelope_test.go:132'
+    evidence_level: integration
+  - id: R10.4
+    text: "Given paul gen is given --envelope k1,k2,... and every fact home declares them, then gen accepts the list and its output proposes events.required_envelope with exactly those columns."
+    state: passed
+    evidence: '"if want := "gen: events.required_envelope: [seq, schema, run_id]"; !strings.Contains(stdout, want) {" -- cmd/paul/gen_envelope_test.go:118'
+    evidence_level: integration
+  - id: R10.5
+    text: "Given an estate with no fact home, when paul gen is asked to derive the envelope, then it returns an error saying there is no fact home to derive from and naming --envelope as the fix, and check reports no envelope finding because no fact exists."
+    state: passed
+    evidence: '"for _, want := range []string{"no fact home", "--envelope", "k1,k2"} {" -- cmd/paul/gen_envelope_test.go:176'
+    evidence_level: integration
+  - id: R10.6
+    text: "Given a fact home missing a column of the project's declared envelope, when check reports it, then the event.envelope-field finding names the project's declared list and the missing column."
+    state: passed
+    evidence: '"if !strings.Contains(v.Detail, "[ts_ns, seq, wall_ns]") {" -- internal/check/events_envelope_test.go:136'
+    evidence_level: unit
+body: |
+  ## Statement
+
+  When a project checks facts with events.required_envelope unset, check refuses it
+  naming the key and the two ways to obtain the project's own envelope; gen proposes
+  the envelope from the project's fact-home evidence or validates an operator-supplied
+  `--envelope`; paul ships no envelope of its own.
+
+  ## Origin
+
+  GitHub issue #24. The shipped `.paul/rules.yaml` carried
+  `required_envelope: [ts_ns, mono_ns, seq, run_id, type, payload]` as a live default,
+  which no known recorder writes (go-mm-driver rec1 writes
+  `schema, run_id, seq, wall_ns, mono_ns, venue, symbol` with typed columns and no
+  payload blob).
+
+  ## Rationale
+
+  The envelope is a property of the project's recorder, not of paul: an adopter
+  following the default had to reshape a working recorder or edit the rule. The rule
+  stays mandatory where it is judged — a fact home cannot be checked against an
+  envelope the project never chose — so the shipped file carries the key as a commented
+  example, check refuses an unset envelope when a fact home exists, and `paul gen`
+  answers with the columns the project's own fact homes carry. The contract is S3.
+
+  ## Acceptance
+
+  * **R10.1** - Given a rule set copied from paul's shipped .paul/rules.yaml with
+    events.required_envelope unset, when check reads an estate that has a fact home,
+    then it fails with event.envelope-unset naming events.required_envelope, the
+    commented example line and both fixes (write the columns your recorder writes, or
+    ask paul gen for the list).
+  * **R10.2** - Given an estate whose fact homes all declare the columns schema,
+    run_id, seq, wall_ns, mono_ns, when paul gen is given evidence and no --envelope,
+    then its output carries the proposal line
+    gen: events.required_envelope: [schema, run_id, seq, wall_ns, mono_ns] and no file
+    is written with that value.
+  * **R10.3** - Given paul gen is given --envelope k1,k2,..., when a fact home's
+    evidence lacks one of those columns, then gen returns an error naming the row, the
+    home, the missing column and the columns the home reports.
+  * **R10.4** - Given paul gen is given --envelope k1,k2,... and every fact home
+    declares them, then gen accepts the list and its output proposes
+    events.required_envelope with exactly those columns.
+  * **R10.5** - Given an estate with no fact home, when paul gen is asked to derive
+    the envelope, then it returns an error saying there is no fact home to derive from
+    and naming --envelope as the fix, and check reports no envelope finding because no
+    fact exists.
+  * **R10.6** - Given a fact home missing a column of the project's declared envelope,
+    when check reports it, then the event.envelope-field finding names the project's
+    declared list and the missing column.

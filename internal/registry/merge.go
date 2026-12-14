@@ -57,6 +57,31 @@ type Observation struct {
 	Labels        []string
 	Series        int
 	ProducerGroup string
+
+	// Rows is the row summary the artefact reported for this home, and nil when
+	// it reported none. Columns prove a schema; a row summary is the only thing
+	// that proves anything wrote a row (S5), so its presence is what lets the
+	// merge call a fact verified instead of trusting the schema.
+	Rows *RowSummary
+}
+
+// RowSummary is the row-level reading one evidence artefact reported for one
+// home: the rows it counted, the `ev` enum those rows carried, and the sequence
+// span and gap count it saw.
+//
+// Only the fields the artefact reported are present. RowCount always is — a
+// summary that counted nothing says 0, and that 0 is a reading, not an absence —
+// while the rest are pointers and a nil map so "not reported" stays
+// distinguishable from "reported zero". MinSeq and MaxSeq are carried for
+// completeness and are not written to the registry: S1 names three generated
+// fields, and inventing a fourth here would put a value in the contract that the
+// contract does not describe.
+type RowSummary struct {
+	RowCount    int
+	Ev          map[string]int
+	MinSeq      *int
+	MaxSeq      *int
+	SeqGapCount *int
 }
 
 // Evidence is one adapter's read of one store in this run: which store looked,
@@ -134,6 +159,10 @@ type runFacts struct {
 //   - generated row fields (producer, producer_group) come from this run's
 //     declarations; generated source fields (type, labels, series_observed,
 //     verdict, verdict_as_of, evidence_run_id) come from this run's evidence;
+//   - the row-level reading (rows_observed, ev_observed, seq_gap_count) is
+//     written only from a row summary this run's evidence carried, and a fact
+//     home whose summary counted no rows is missing rather than verified: a
+//     schema proves what a type could write, never that it wrote anything (S5);
 //   - authored fields are copied from the previous row untouched. The only
 //     authored fields gen ever writes are status = proposed on a row that has no
 //     status at all, and the store and role of a source it has to create for a
@@ -497,10 +526,19 @@ func mergeRow(name string, row Row, facts runFacts, in Input, evidence map[strin
 		source.Labels = canonicalLabels(o.Labels)
 		series := o.Series
 		source.SeriesObserved = &series
+		// The row-level reading is rewritten with the verdict that covers it: a
+		// rows_observed from an earlier run would date a count this run's
+		// artefact never took (S1: absent, never stale, when the run had no row
+		// summary).
+		source.RowsObserved, source.EvObserved, source.SeqGapCount = nil, nil, nil
 		source.Verdict = VerdictVerified
 		source.VerdictAsOf = stamp
 		source.EvidenceRunID = run
 		seenStore[o.Store] = true
+
+		if err := applyRowSummary(name, row, idx, source, o.Rows); err != nil {
+			return Row{}, err
+		}
 
 		if err := checkUnitScale(name, row, idx, *source, o, descriptorUnits[o.Store]); err != nil {
 			return Row{}, err
@@ -522,9 +560,57 @@ func mergeRow(name string, row Row, facts runFacts, in Input, evidence map[strin
 			row.Sources[i].EvidenceRunID = run
 			zero := 0
 			row.Sources[i].SeriesObserved = &zero
+			// Nothing this run counted, so nothing this run may report: the
+			// reading an earlier run took is not evidence about this one.
+			row.Sources[i].RowsObserved = nil
+			row.Sources[i].EvObserved = nil
+			row.Sources[i].SeqGapCount = nil
 		}
 	}
 	return row, nil
+}
+
+// applyRowSummary writes one observation's row-level reading onto a source and
+// decides the verdict that reading supports: a fact home that counted rows is
+// verified, one whose summary counted none is missing — something looked and
+// counted nothing, which is a different fact from nobody looking (R12.2, R12.3).
+//
+// It is the only place these three fields are written, so a row summary cannot
+// reach the registry without the shape rule that makes it meaningful: rows are a
+// fact's reading, and a series or a snapshot home that carries one has either
+// the wrong shape or the wrong artefact, which is a question for a human rather
+// than something to write down quietly.
+func applyRowSummary(name string, row Row, i int, source *Source, summary *RowSummary) error {
+	if summary == nil {
+		return nil
+	}
+	if row.Shape != ShapeFact {
+		shape := string(row.Shape)
+		if shape == "" {
+			shape = "unset"
+		}
+		return fmt.Errorf("registry: %s sources[%d] (%s): this run's evidence carries a row summary for that home, and the row's shape is %s: rows are a fact's reading (S5) — set shape: fact, or drop the rows block from the artefact",
+			name, i, source.Store, shape)
+	}
+	count := summary.RowCount
+	source.RowsObserved = &count
+	if summary.SeqGapCount != nil {
+		gaps := *summary.SeqGapCount
+		source.SeqGapCount = &gaps
+	}
+	if summary.Ev != nil {
+		observed := make(map[string]int, len(summary.Ev))
+		for value, rows := range summary.Ev {
+			observed[value] = rows
+		}
+		source.EvObserved = observed
+	}
+	if count > 0 {
+		source.Verdict = VerdictVerified
+	} else {
+		source.Verdict = VerdictMissing
+	}
+	return nil
 }
 
 // checkUnitScale enforces the one rule that keeps two homes comparable: the row's

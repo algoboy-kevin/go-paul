@@ -1,0 +1,61 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/algoboy-kevin/go-paul/.paul/schema/type-registry.schema.json",
+  "title": "paul declared type registry",
+  "description": "A declared type registry is an input to `paul check --type-registry`, never a product of paul: the event types a service already declares at write time, handed to paul so `rules.events.require_declared_type` becomes a comparison instead of a notice (S4, R11). Per type: the schema identifier a fact row must carry, the typed columns that type declares, and the closed ev enum its ev column may carry. Decoding is strict, as every other evidence shape: a key this schema does not name is an error. The uniqueness of `schema` across entries and of the ev values inside one entry is a rule the loader enforces, because JSON Schema cannot state it.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["types"],
+  "properties": {
+    "types": {
+      "type": "array",
+      "minItems": 1,
+      "description": "One entry per declared event type. Empty is a config error: a registry with no type cannot match a fact row, so a run against it would be an empty comparison dressed as enforcement.",
+      "items": { "$ref": "#/$defs/type" }
+    }
+  },
+  "$defs": {
+    "type": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schema"],
+      "properties": {
+        "schema": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The type's schema identifier, exactly as a fact row's authored `schema` carries it (rec1.orders.v1). Required and unique across the file: it is the key the row is matched on, so a duplicate is a config error naming both entries."
+        },
+        "type": {
+          "type": "string",
+          "description": "The recorder's own type id (R1, R8, …). Display only: check matches on `schema`, not on this label, so a service that numbers its types differently still reads."
+        },
+        "columns": {
+          "type": "array",
+          "description": "The typed columns this type declares, in the registry's {name, type} column shape. When an entry states them, every column a fact row's source declares must appear here; an entry that omits the list states no column contract.",
+          "items": { "$ref": "#/$defs/column" }
+        },
+        "ev": {
+          "type": "array",
+          "description": "The closed enum of values the fact's ev column may carry. check compares it with the fact row's authored `ev` list as a set: order is irrelevant, and one side empty while the other is not is a mismatch. A duplicate value is a config error, because the enum is a set.",
+          "items": { "type": "string", "minLength": 1 }
+        }
+      }
+    },
+    "column": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "type"],
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The column name as the fact's home declares it."
+        },
+        "type": {
+          "enum": ["int64", "float64", "string", "bool"],
+          "description": "The Parquet column type a reader decodes the column with, from the same vocabulary rules.events.require_typed_promoted_columns checks (R7.3)."
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,92 @@
+id: R12
+title: "A fact is verified only by rows a row-level evidence artefact counted"
+statement: "When a manifest evidence artefact carries a row summary for a fact home, gen shall verify the fact only if rows were counted and record the row count, ev counts and seq gaps with the artefact digest, and check shall fail a declared ev value never observed and an observed value not declared."
+rationale: "Today the strongest fact evidence is which columns exist, so a registry row whose sources[].verdict is verified passes check even if the type never wrote a row: the manifest adapter proves the schema, not the data. A row summary is the event-side analogue of the prometheus exposition, and seq_gap_count lets paul verify the recorder's own contract rather than trusting it."
+priority: must
+phase: "0.2.0"
+state: draft
+features: [F7]
+needs: [R4]
+blocked: false
+criteria:
+  - id: R12.1
+    text: "Given a manifest evidence artefact whose object for a fact home carries a rows block with row_count, ev, min_seq, max_seq and seq_gap_count, when gen writes the registry, then the source records rows_observed, ev_observed and seq_gap_count and its verdict names the artefact run id."
+    state: passed
+    evidence: '"if source.EvidenceRunID != reading.RunID() {" -- internal/evidence/rows_test.go:83'
+    evidence_level: unit
+  - id: R12.2
+    text: "Given a fact home whose rows block reports row_count 0, when gen writes the registry, then the source verdict is missing, not verified."
+    state: passed
+    evidence: '"if source.Verdict != registry.VerdictMissing {" -- internal/evidence/rows_test.go:99'
+    evidence_level: unit
+  - id: R12.3
+    text: "Given a fact home whose rows block reports row_count greater than 0, when gen writes the registry, then the source verdict is verified and rows_observed equals the reported count."
+    state: passed
+    evidence: '"if source.RowsObserved == nil || *source.RowsObserved != 1000 {" -- internal/evidence/rows_test.go:65'
+    evidence_level: unit
+  - id: R12.4
+    text: "Given a fact row that declares ev values and an ev_observed holding none of one of them, when check returns its verdict, then it fails with event.ev-unobserved naming the row and the value."
+    state: passed
+    evidence: '"for _, want := range []string{`"code": "event.ev-unobserved"`, `"code": "event.ev-undeclared"`} {" -- cmd/paul/check_events_test.go:37'
+    evidence_level: integration
+  - id: R12.5
+    text: "Given a fact home whose ev_observed holds a value the row's declared ev enum does not list, when check returns its verdict, then it fails with event.ev-undeclared naming the row and the value."
+    state: passed
+    evidence: '"want := []string{"event.ev-unobserved|job_runs|result", "event.ev-undeclared|job_runs|dropped"}" -- cmd/paul/check_events_test.go:60'
+    evidence_level: integration
+  - id: R12.6
+    text: "Given a manifest evidence artefact whose objects carry no rows block, when gen writes the registry, then the fact home keeps the 0.1.0 columns-only behaviour and no rows_observed field is written."
+    state: passed
+    evidence: '"if source.RowsObserved != nil || source.EvObserved != nil || source.SeqGapCount != nil {" -- internal/evidence/rows_test.go:129'
+    evidence_level: unit
+  - id: R12.7
+    text: "Given a fact row that declares ev values and the registry records no row-level evidence for its homes, when check returns its verdict, then no ev finding is raised because no rows were counted."
+    state: passed
+    evidence: '"if strings.Contains(stdout, "event.ev-") {" -- cmd/paul/check_events_test.go:82'
+    evidence_level: integration
+body: |
+  ## Statement
+
+  When a manifest evidence artefact carries a row summary for a fact home, gen
+  verifies the fact only when rows were counted and records the row count, ev counts
+  and seq gaps with the artefact's digest; check compares a fact row's declared ev
+  enum against the observed counts.
+
+  ## Origin
+
+  GitHub issue #22. The verdict vocabulary is `verified | declared | missing`
+  (S1; `internal/registry/registry.go`), so `verified` is the value that must never
+  pass on a schema alone.
+
+  ## Rationale
+
+  The manifest adapter returns columns and nothing about rows, so a fact row with
+  `verdict: verified` passes `paul check` even when the type has never written a
+  row. A row summary is the event-side analogue of the prometheus exposition: it
+  makes existence a reading rather than an assertion, and its counts let check catch
+  an unobserved enum value the way a dead family is caught. The contract is S5; the
+  model fields it adds are recorded in S1.
+
+  ## Acceptance
+
+  * **R12.1** - Given a manifest evidence artefact whose object for a fact home
+    carries a rows block with row_count, ev, min_seq, max_seq and seq_gap_count, when
+    gen writes the registry, then the source records rows_observed, ev_observed and
+    seq_gap_count and its verdict names the artefact run id.
+  * **R12.2** - Given a fact home whose rows block reports row_count 0, when gen
+    writes the registry, then the source verdict is missing, not verified.
+  * **R12.3** - Given a fact home whose rows block reports row_count greater than 0,
+    when gen writes the registry, then the source verdict is verified and
+    rows_observed equals the reported count.
+  * **R12.4** - Given a fact row that declares ev values and an ev_observed holding
+    none of one of them, when check returns its verdict, then it fails with
+    event.ev-unobserved naming the row and the value.
+  * **R12.5** - Given a fact home whose ev_observed holds a value the row's declared
+    ev enum does not list, when check returns its verdict, then it fails with
+    event.ev-undeclared naming the row and the value.
+  * **R12.6** - Given a manifest evidence artefact whose objects carry no rows block,
+    when gen writes the registry, then the fact home keeps the 0.1.0 columns-only
+    behaviour and no rows_observed field is written.
+  * **R12.7** - Given a fact row that declares ev values and the registry records no
+    row-level evidence for its homes, when check returns its verdict, then no ev
+    finding is raised because no rows were counted.

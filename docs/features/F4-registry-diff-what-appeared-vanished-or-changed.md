@@ -30,4 +30,4 @@ month with no checkout of the code that produced it.
 
 Between two tagged revisions of a real repository, `diff` must classify a never-emitted family as `unchanged` (absent
 then, absent now) rather than confusing it with a removal, and must classify a renamed series as `vanished` plus
-`appeared`. Deferred to 0.2.0: it is the second release's feature, not the first.
+`appeared`. Phased 0.3.0 (PM ruling 2026-12-14, owner delegated): 0.2.0 is the events-evidence wave (R10-R12).

@@ -2,6 +2,39 @@
 
 All notable changes to `paul`. Versions are `MAJOR.MINOR.PATCH`.
 
+## 0.2.0 — events evidence and the declared type registry
+
+Scope: GitHub issues #22, #23 and #24, phased `0.2.0` in the product model (R10/F5/S3,
+R11/F6/S4, R12/F7/S5), plus issue #28 (CLI exit codes).
+
+### Features
+- R12 / F7 / S5 — row-level fact evidence: the manifest evidence shape gains an optional per-object
+  `rows` block; the registry records `rows_observed`, `ev_observed`, `seq_gap_count`; a fact home is
+  `verified` only when rows were counted (issue #22; PR #25 `ede64d8`, PR #26 `04d4a70`).
+- R11 / F6 / S4 — `paul check --type-registry` enforces `require_declared_type` against a declared
+  type registry (schema, typed columns, closed ev enum) and retires the 0.1.0 notice when supplied
+  (issue #23; PR #27 `8a2da01`).
+- R10 / F5 / S3 — `.paul/rules.yaml` ships `events.required_envelope` as a commented example;
+  `paul gen` derives the project's envelope from fact-home evidence or validates `--envelope`;
+  check refuses an unset envelope when a fact home exists (issue #24; PR #29 `d3bee75`).
+
+### Fixes
+- cli: exit 2 for usage and configuration errors, as the root help promised — `cmd/paul/main.go`
+  exited 1 for every error (issue #28; PD-21, PR #30 `0dfca82`).
+
+### In scope not yet landed
+- `sample_rate` compared against observed rows: the row summary carries no sampling fraction; needs
+  an owner ruling on a producer-side field.
+- `seq_gap_count` as a failure threshold: recorded only in 0.2.0.
+
+### Known issues at cut
+- PD-22 (issue #31): `paul check --bogus` / `paul check extra` exit 2 silently (SilenceErrors hides
+  the cobra error). Card open, gated behind this release.
+
+### Notes
+- R8 / F4 (`paul diff`, the semantic diff) was phased `0.2.0` before this wave and is NOT part of
+  0.2.0's scope: re-phased to `0.3.0` (PM ruling 2026-12-14, owner delegated), criteria unchanged.
+
 ## 0.1.1 — `paul version` tells the truth on an installed build
 
 `go install github.com/algoboy-kevin/go-paul/cmd/paul@v0.1.0` produced a binary that answered `0.0.0-dev` to
