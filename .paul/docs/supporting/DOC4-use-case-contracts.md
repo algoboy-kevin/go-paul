@@ -50,9 +50,12 @@ before its first observation.
   "shape": "series", "stability": "public", "status": "active",
   "definition": "failed webhook deliveries in the window, per plan bucket",
   "aggregation": "cumulative", "unit": "count", "owner": "integrations", "consumer": "status page",
+  "producer": "internal/webhook/metrics.go:41", "producer_group": "internal/webhook",
   "sources": [{"store": "prometheus", "locator": "metrics: webhook_failures", "role": "primary",
                "type": "counter", "labels": ["plan"],
-               "series_observed": 4, "cardinality_bound": 4, "verdict": "verified"}]
+               "series_observed": 4, "cardinality_bound": 4, "verdict": "verified"},
+              {"store": "s3", "locator": "s3://lake/crm/metrics/webhook_failures/", "role": "replica",
+               "verdict": "declared"}]
 }
 ```
 ```json
@@ -119,7 +122,8 @@ Check must catch: a per-match family nobody deleted, so cardinality grows every 
   "shape": "fact", "stability": "public", "status": "active",
   "definition": "one row per authorisation attempt, never sampled, never dropped",
   "sample_rate": "1", "owner": "money", "consumer": "audit", "retention": "7y",
-  "sources": [{"store": "postgres", "locator": "public.authorisations", "role": "primary", "verdict": "declared"}],
+  "sources": [{"store": "postgres", "locator": "public.authorisations", "role": "primary", "verdict": "declared"},
+              {"store": "parquet", "locator": "s3://lake/pay/authorisations/dt=*/", "role": "replica", "verdict": "declared"}],
   "columns": [{"name": "ts_ns", "type": "int64"}, {"name": "amount_minor", "type": "int64"},
               {"name": "currency", "type": "string"}, {"name": "outcome", "type": "string"}]
 }
@@ -200,40 +204,62 @@ become documentation, which is exactly what the tool exists to replace.
 
 **Change:** `cardinality_bound` is an **integer**, and an optional `cardinality_note` holds the expression for humans.
 
-### 2.4 Sampling is a first-class property, not a comment
+### 2.4 Sampling is a first-class property, and an unchecked one is false comfort
 
-Three domains sample: impressions (1:100), device heartbeats (1:10), and that is enough — sampled data read as complete
-gives a wrong denominator. `sample_rate` is authored, optional, default `1`.
+Three domains sample: impressions (1:100), device heartbeats (1:10). Sampled data read as complete gives a wrong
+denominator.
+
+`sample_rate` is authored, **a number in `(0, 1]`, default `1.0`** — not a string, so it can be validated and compared.
+Declaring it and never checking it would be worse than leaving it out: change the code from 1:100 to 1:10 without
+touching the registry and an unchecked value gives a 10x denominator error with a clean `check` pass. So `check`
+validates the type and range, and `check`/`diff` flag a **change** of `sample_rate` on an `active` row the same way a
+unit change is flagged.
 
 ### 2.5 What to cut
 
 `promoted_columns` (R7.3) and "snapshot columns" are the same idea twice. **Change:** one field, `columns: [{name,
 type}]`, used by every `fact` and `snapshot` source.
 
-### 2.6 Field matrix
+### 2.6 Field matrix, by shape and by domain
 
-| field | quant | crm | social | game | pay | iot | batch | verdict |
-|---|---|---|---|---|---|---|---|---|
-| shape | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | keep |
-| sources[].store | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | **add** |
-| sources[].locator | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | **add** |
-| sources[].role | ✓ | ✓ | ✓ | · | ✓ | · | ✓ | **add** (3 domains need it) |
-| sources[].verdict | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | replace `emitted` |
-| stability | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | keep |
-| definition | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | keep |
-| owner / consumer | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | keep |
-| aggregation / window | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | keep |
-| cardinality_bound (int) | ✓ | ✓ | · | ✓ | ✓ | ✓ | · | keep, numeric |
-| sample_rate | · | · | ✓ | · | ✓ | ✓ | · | keep (3 domains) |
-| columns[] | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | keep (merged) |
-| row_estimated | · | ✓ | · | · | ✓ | ✓ | ✓ | keep (4 domains) |
-| producer_group | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | keep |
-| **type (row level)** | | | | | | | | **cut — moves into sources[]** |
+The first version of this table marked fields `✓` across all seven domains. That was wrong: `aggregation` appears in no
+`fact` or `snapshot` row, `columns[]` in no `series` row, and `producer_group` in none of the examples at all. The honest
+cut is to separate **which shape a field belongs to** from **which domains use that shape**.
+
+| field | series | fact | snapshot | domains using it |
+|---|---|---|---|---|
+| shape | ✓ | ✓ | ✓ | all seven |
+| stability | ✓ | ✓ | ✓ | all seven |
+| definition / owner / consumer / status | ✓ | ✓ | ✓ | all seven |
+| sources[].store / locator / role / verdict | ✓ | ✓ | ✓ | all seven |
+| producer / producer_group | ✓ | ✓ | · | the four with source code (quant, crm, social, game) |
+| type, labels, series_observed, cardinality_bound | ✓ | · | · | quant, crm, social, game, pay, iot, batch — every series |
+| aggregation / window | ✓ | · | · | every `series` row that is not a raw counter |
+| columns[] (typed) | · | ✓ | ✓ | crm, social, game, pay, iot, batch, quant (fills) |
+| sample_rate | · | ✓ | ✓ | social, iot, pay, batch |
+| row_estimated | · | · | ✓ | crm, pay, iot, batch |
+
+Read down the three shape columns: `series` and `fact`/`snapshot` share identity, ownership and sourcing metadata, and
+their shape-specific fields are otherwise disjoint. That is the property that lets one schema describe all seven without
+a field being carried by a row that cannot use it.
 
 Nothing here is used by exactly one domain, which is the test that the model is general rather than one project's
 vocabulary with extra fields bolted on.
 
 ---
+
+### 2.7 The tape must cite the registry revision it was produced under
+
+`gen` already writes `.paul/registry.stamp.json` with `git_sha`, `registry_sha256` and `exposition_sha256` (F1). That
+answers "which contract was current when this was generated" and nothing more: the **run** — the tape, the Parquet
+manifest, the batch output — has to record the `registry_sha256` it was produced under, or a month-old tape will be
+evaluated against today's registry. A unit or a `sample_rate` that changed last week silently mis-evaluates last month's
+data, with no error anywhere.
+
+Upstream job lineage ("which DAG task wrote this table") is *not* the same gap and is deferrable: offline work joins on
+`run_id` and time window, not on a job name, and `sources[].locator` plus `producer_group` is enough to find the data.
+
+So: the run manifest carries `registry_sha256`. That is a contract on the producer, not a new registry field.
 
 ## 3. Open decisions
 
@@ -241,11 +267,15 @@ vocabulary with extra fields bolted on.
    answer is two places. Without it, replica copies become duplicate rows and the name is no longer unique.
    *Recommendation: adopt now.*
 2. **`cardinality_bound` as an integer plus a note?** Adopt, otherwise the budget rule is unenforceable.
-3. **`sample_rate` in v0.1.0, or defer to 0.2.0?** Three domains need it and its absence is silently wrong.
-   *Recommendation: keep it as an optional authored field; no checker rule for it in v0.1.0.*
+3. **`sample_rate` in v0.1.0?** Keep it, but **not unchecked**: a float in `(0, 1]`, validated by `check`, with a
+   change on an `active` row flagged by `check`/`diff`. Declared-and-unchecked is false comfort — change 1:100 to 1:10
+   in code and the registry keeps a clean pass while every denominator is 10x wrong.
+   *Recommendation: adopt in this form.*
 4. **`role` on every source?** A single-source row could omit it. *Recommendation: required, `primary` by default on
    write, so the matrix is uniform.*
-5. **Environment (prod/staging) coordinates.** Not in scope, and the most likely next change: a staging Prometheus and a
+5. **Run manifests record `registry_sha256` (§2.7).** Without it a tape has no contract version, and the whole point of
+   the stamp is lost at the boundary. *Recommendation: adopt — a producer-side requirement, not a registry field.*
+6. **Environment (prod/staging) coordinates.** Not in scope, and the most likely next change: a staging Prometheus and a
    prod one hold the same series with different locators. *Recommendation: keep `locator` environment-agnostic (no
    hostnames, no db instance names) and leave the door open.*
 
