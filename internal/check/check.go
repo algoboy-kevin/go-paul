@@ -1,0 +1,365 @@
+package check
+
+import (
+	"fmt"
+	"sort"
+	"strings"
+
+	"github.com/algoboy-kevin/go-paul/internal/registry"
+)
+
+// Finding codes. They are stable identifiers for a kind of violation, so a
+// reviewer, a dashboard or a report can count one kind without parsing prose. The
+// rule each code enforces is carried separately, in Violation.Rule.
+const (
+	CodeRegistrySchema  = "registry.schema"
+	CodeAuthoredMissing = "authored.missing"
+	CodeDriftNoRow      = "drift.no-row"
+	CodeDriftAbsent     = "drift.absent"
+	CodeDeadGrowth      = "ratchet.dead-growth"
+	CodeStabilityWord   = "stability.forbidden-word"
+	CodeStabilityGroup  = "stability.shared-producer-group"
+	CodeStrictDeclared  = "strict.declared-public"
+	CodeNamingCounter   = "naming.counter-suffix"
+	CodeNamingUnit      = "naming.unit"
+	CodeBudgetLabels    = "budget.labels"
+	CodeBudgetBound     = "budget.bound"
+	CodeBudgetObserved  = "budget.observed"
+	CodeBudgetUnbounded = "budget.unbounded-label"
+	CodeStoreUnknown    = "store.not-allowed"
+	CodeStoreLocator    = "store.locator-missing"
+	CodeStatusUnknown   = "status.not-allowed"
+	CodeEnvelopeField   = "event.envelope-field"
+	CodeColumnType      = "event.column-type"
+)
+
+// Violation is one finding, addressed the way a reader can act on it: what is
+// wrong, which row or field it is about, which rule it breaks, and the fix.
+type Violation struct {
+	// Code is the stable identifier of this kind of finding.
+	Code string
+
+	// Rule is the requirement or rules-file key the code enforces.
+	Rule string
+
+	// Row is the registry row the finding is about, empty when the finding is
+	// about something that has no row yet (a descriptor).
+	Row string
+
+	// Subject is the narrower thing at fault: a field name, a word, a label, a
+	// producer group, a column, a store.
+	Subject string
+
+	// Detail says what is wrong, in one sentence.
+	Detail string
+
+	// Fix says what a reader would change, in one sentence.
+	Fix string
+
+	// Source is the file the finding points at (a producer file:line, or the
+	// registry file), used to decide whether a --diff ratchet grandfathers it.
+	Source string
+
+	// Grandfathered is true when the same violation stood at the revision --diff
+	// named, so this change did not introduce it.
+	Grandfathered bool
+}
+
+// String renders one finding on one line.
+func (v Violation) String() string {
+	parts := []string{v.Code}
+	if v.Row != "" {
+		parts = append(parts, "row "+v.Row)
+	}
+	if v.Subject != "" && v.Subject != v.Row {
+		parts = append(parts, "subject "+v.Subject)
+	}
+	parts = append(parts, "("+v.Rule+")")
+	return strings.Join(parts, "  ")
+}
+
+// Report is one check run: the verdict, its evidence and the counts the ratchet
+// is judged by.
+type Report struct {
+	// Rows is how many rows the registry carries.
+	Rows int
+
+	// View is how much of the estate the registry recorded it could see.
+	View string
+
+	// Partial is true when this run cannot judge absence: either the registry was
+	// written by an evidence-only run, or this run reads only an exposition
+	// (R5.4).
+	Partial bool
+
+	// DriftChecked is true when descriptors and observations were supplied.
+	DriftChecked bool
+
+	// Ratchet is true when a base revision was loaded.
+	Ratchet bool
+
+	// Violations are every finding, grandfathered and failing.
+	Violations []Violation
+
+	// DeadCount is the number of rows whose primary source is absent while their
+	// authored status says active.
+	DeadCount int
+
+	// IdleCount is the number of rows whose primary source is absent while their
+	// authored status says idle. Idle is the exemption, so the count is printed on
+	// every run instead of being silently skipped.
+	IdleCount int
+
+	// IdleRows names the exempt rows, so an exemption cannot grow quietly.
+	IdleRows []string
+
+	// UnknownCount is the number of rows whose absence could not be judged at all:
+	// nobody looked at their store, so the verdict is declared.
+	UnknownCount int
+
+	// DeadBaseline and DeadDelta are the ratchet: the dead count at the base
+	// revision and the change since it. They are zero when no base was loaded.
+	DeadBaseline int
+	DeadDelta    int
+
+	// Notices are things a reader must know that are not violations: a check that
+	// could not run, or a registry that is stale rather than wrong.
+	Notices []string
+}
+
+// Failing returns the violations this run fails on.
+func (r Report) Failing() []Violation {
+	out := make([]Violation, 0, len(r.Violations))
+	for _, v := range r.Violations {
+		if !v.Grandfathered {
+			out = append(out, v)
+		}
+	}
+	return out
+}
+
+// Grandfathered returns the violations the base revision already had.
+func (r Report) Grandfathered() []Violation {
+	out := make([]Violation, 0, len(r.Violations))
+	for _, v := range r.Violations {
+		if v.Grandfathered {
+			out = append(out, v)
+		}
+	}
+	return out
+}
+
+// OK is the verdict: no failing violation.
+func (r Report) OK() bool { return len(r.Failing()) == 0 }
+
+// Input is everything one check run reads. It is a value, not a set of files, so
+// the whole checker is testable without a repository.
+type Input struct {
+	// Registry is the committed contract, and RegistryDoc the exact bytes it was
+	// read from (checked against SchemaDoc).
+	Registry    registry.Registry
+	RegistryDoc []byte
+	SchemaDoc   []byte
+
+	// RegistryPath is where those bytes came from, for messages and for the
+	// ratchet.
+	RegistryPath string
+
+	// Rules is the policy half of the contract.
+	Rules Rules
+
+	// Descriptors and Observations are what an extractor found this run. They are
+	// empty when Drift is false.
+	Descriptors  []registry.Descriptor
+	Observations []registry.Observation
+
+	// Drift is true when declarations and evidence were supplied, so R2.1 and
+	// R2.2 can be judged at all.
+	Drift bool
+
+	// Partial is true when absence cannot be judged: an evidence-only run, or a
+	// registry written by one.
+	Partial bool
+
+	// Strict is true when --strict asked for every promise to be proven, and the
+	// rule set agrees that an unverified public row is a failure.
+	Strict bool
+
+	// Root is the source tree the descriptors came from, for the ratchet.
+	Root string
+
+	// Base is the revision --diff named, nil when the ratchet is off.
+	Base *Base
+}
+
+// Run checks one estate and returns the verdict.
+//
+// It reads in, writes nothing, and returns an error only when the contract itself
+// cannot be read (a schema that does not parse). A violation is not an error: it
+// is the answer.
+func Run(in Input) (Report, error) {
+	c := &checker{in: in, report: Report{
+		Rows:         len(in.Registry.Rows),
+		View:         string(in.Registry.View),
+		Partial:      in.Partial || in.Registry.View == registry.ViewPartial,
+		DriftChecked: in.Drift,
+		Ratchet:      in.Base != nil,
+	}, seen: map[string]registry.Observation{}}
+	for _, o := range in.Observations {
+		c.seen[familyKey(o.Store, o.Family)] = o
+	}
+
+	if !in.Drift {
+		c.notice("drift not checked: no declarations and no evidence were supplied, so a descriptor with no row (R2.1) and a row with no evidence (R2.2) are not judged")
+	}
+	if c.report.Partial && in.Drift {
+		c.notice("absence not judged: an evidence-only view cannot see a data point that has not observed yet, so no row is called dead or idle (R5.4)")
+	}
+
+	if err := c.checkRegistrySchema(); err != nil {
+		return Report{}, err
+	}
+	c.checkAuthored()
+	c.checkDrift()
+	c.checkStability()
+	c.checkEvents()
+	c.checkRules()
+	c.checkNaming()
+	c.checkStrict()
+	c.applyRatchet()
+	c.sortViolations()
+	return c.report, nil
+}
+
+// checker carries the input and the report through one run.
+type checker struct {
+	in     Input
+	report Report
+	// seen is the evidence's observations by store and family.
+	seen map[string]registry.Observation
+}
+
+func (c *checker) add(v Violation) { c.report.Violations = append(c.report.Violations, v) }
+
+func (c *checker) notice(format string, args ...any) {
+	c.report.Notices = append(c.report.Notices, fmt.Sprintf(format, args...))
+}
+
+// sortViolations makes the report deterministic: the file order of a map is not a
+// report.
+func (c *checker) sortViolations() {
+	sort.SliceStable(c.report.Violations, func(i, j int) bool {
+		a, b := c.report.Violations[i], c.report.Violations[j]
+		if a.Code != b.Code {
+			return a.Code < b.Code
+		}
+		if a.Row != b.Row {
+			return a.Row < b.Row
+		}
+		if a.Subject != b.Subject {
+			return a.Subject < b.Subject
+		}
+		return a.Detail < b.Detail
+	})
+	sort.Strings(c.report.IdleRows)
+}
+
+// familyKey is how a store and a family name one home. The separator cannot
+// appear in either, so two homes cannot collide into one key.
+func familyKey(store, family string) string { return store + "\x00" + family }
+
+// checkRegistrySchema validates the committed bytes against the committed schema.
+//
+// gen validates the file it writes; this validates the file as committed, which is
+// the one a reader trusts. A row paul can read but the schema forbids is still a
+// broken contract: a required field that went missing is exactly the kind of quiet
+// loss the schema exists to stop.
+func (c *checker) checkRegistrySchema() error {
+	if len(c.in.SchemaDoc) == 0 || len(c.in.RegistryDoc) == 0 {
+		c.notice("registry schema not checked: no schema was supplied")
+		return nil
+	}
+	defects, err := registry.ValidateDocument(c.in.SchemaDoc, c.in.RegistryDoc)
+	if err != nil {
+		return fmt.Errorf("registry schema: %w", err)
+	}
+	for _, d := range defects {
+		v := Violation{
+			Code:    CodeRegistrySchema,
+			Rule:    "S1 / .paul/schema/registry.schema.json",
+			Subject: d.Path,
+			Detail:  fmt.Sprintf("%s: %s", d.Path, d.Problem),
+			Fix:     "fix the row in .paul/registry.json, or run paul gen to rewrite the generated half",
+		}
+		if row, ok := c.rowOfPath(d.Path); ok {
+			v.Row = row
+		} else {
+			v.Source = c.in.RegistryPath
+		}
+		c.add(v)
+	}
+	return nil
+}
+
+// rowOfPath returns the row name a schema defect path is under, if any. Row names
+// are matched against the registry rather than split on a separator, so a name
+// that contains one is still found.
+func (c *checker) rowOfPath(path string) (string, bool) {
+	const prefix = "rows."
+	if !strings.HasPrefix(path, prefix) {
+		return "", false
+	}
+	rest := path[len(prefix):]
+	best := ""
+	for _, name := range c.in.Registry.Names() {
+		if rest == name || strings.HasPrefix(rest, name+".") || strings.HasPrefix(rest, `["`+name+`"]`) {
+			if len(name) > len(best) {
+				best = name
+			}
+		}
+	}
+	return best, best != ""
+}
+
+// presence reports what this run knows about one prometheus source: whether the
+// family is there, and whether anybody looked at all.
+//
+// A verdict of declared says no adapter for that store ran, so the registry is
+// silent rather than absent and the second return is false. Conflating the two is
+// the failure this product exists to prevent (R4).
+func (c *checker) presence(name string, source registry.Source) (present, known bool) {
+	if c.in.Drift {
+		_, seen := c.seen[familyKey(source.Store, source.Family(name))]
+		return seen, true
+	}
+	switch source.Verdict {
+	case registry.VerdictVerified:
+		return true, true
+	case registry.VerdictMissing:
+		return false, true
+	default:
+		return false, false
+	}
+}
+
+// proven reports whether the registry itself records evidence for a source, which
+// is what --strict asks about.
+func proven(source registry.Source) bool {
+	return source.Verdict == registry.VerdictVerified
+}
+
+// listQuoted renders names for a message, deterministically.
+func listQuoted(names []string) string {
+	quoted := make([]string, 0, len(names))
+	for _, name := range names {
+		quoted = append(quoted, fmt.Sprintf("%q", name))
+	}
+	return strings.Join(quoted, ", ")
+}
+
+func plural(n int) string {
+	if n == 1 {
+		return ""
+	}
+	return "s"
+}

@@ -11,16 +11,19 @@ blocked: false
 criteria:
   - id: R2.1
     text: "Given a new metric descriptor with no registry row, when check runs, then it fails and names the descriptor."
-    state: not_run
-    evidence_level: unit
+    state: passed
+    evidence: '"want:             "drift.no-row  subject orphan_total"," -- cmd/paul/check_test.go:274'
+    evidence_level: integration
   - id: R2.2
     text: "Given a registry row whose series is absent from the exposition, when check runs, then it fails and names the row."
-    state: not_run
-    evidence_level: unit
+    state: passed
+    evidence: '"want:       "drift.absent  row orders_total"," -- cmd/paul/check_test.go:279'
+    evidence_level: integration
   - id: R2.3
     text: "Given an existing violation this change does not touch, when check runs in ratchet mode, then the gate passes and the violation is reported as grandfathered."
-    state: not_run
-    evidence_level: unit
+    state: passed
+    evidence: '""GRAND authored.missing  row job_runs  subject owner"," -- cmd/paul/check_test.go:430'
+    evidence_level: integration
 body: |
   ## Statement
 

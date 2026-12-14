@@ -41,6 +41,7 @@ without the registry changing with it.`,
 	}
 
 	root.AddCommand(newGenCommand())
+	root.AddCommand(newCheckCommand())
 
 	root.AddCommand(&cobra.Command{
 		Use:   "version",

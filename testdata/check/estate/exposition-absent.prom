@@ -1,0 +1,3 @@
+# A run that observed nothing: the family is documented and absent. The file is
+# valid text exposition with no samples, which is what a service that has not
+# served a request yet produces.
