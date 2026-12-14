@@ -2,6 +2,29 @@
 
 All notable changes to `paul`. Versions are `MAJOR.MINOR.PATCH`.
 
+## Unreleased (0.1.0) — label lists held in a literal variable
+
+`paul gen` now follows the same one level of indirection for a label list that it already follows for a name: a list
+held in a variable whose initialiser is a literal slice is read, so go-mm-driver's label refusals stop stopping the
+run.
+
+- `lbl := []string{"symbol", "venue"}` handed to `NewDesc("mm_position", help, lbl, nil)` resolves to those labels in
+  source order, in the spread (`lbl...`) form too, and for the `NewCounterVec`/`NewGaugeVec`-style constructors. The
+  variable may be a local written once (`:=` or `var`), a package-level var, or a package-level var declared in another
+  file of the package. Each row's `producer` is still the constructor's `file:line`, never the variable's.
+- The list is followed only where the facts are in the file. A slice built by a call (`append(base, "x")`), a local
+  reassigned anywhere in the same function — even after the use —, a package-level literal the package appends to or
+  passes as a parameter, a package var assigned from a call, and a list received as a parameter keep failing with the
+  same `file:line`: in each of those today's literal is not what the process registers.
+- A label named twice in one list is an error that names the label. Prometheus refuses such a descriptor at
+  registration, so the family would be a row whose series can never exist.
+- `testdata/labels/` is the fixture (local `:=`, local `var`, cross-file package list, `lbl...`) and
+  `testdata/labels-dynamic/` holds the five refusal shapes. `testdata/unresolved/`'s label list is now a package
+  literal its `init` appends to, so that fixture still refuses a label list.
+- Measured on `go-mm-driver` at `a77dd1c`: 36 refusals become one — the dynamic name at `metrics/strategy.go:106`.
+  That declaration's own labels are built by `make`+`append` at run time and still refuse, so exempting its name
+  through `naming.dynamic_names` surfaces a label refusal at the same line rather than producing the row.
+
 ## Unreleased (0.1.0) — names built from literal tables
 
 `paul gen` now follows one level of static indirection: a name a loop builds from a package-level table of string
