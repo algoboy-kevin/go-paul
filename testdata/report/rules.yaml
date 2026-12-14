@@ -1,0 +1,45 @@
+# The rule set the report fixture is rendered against. It is a full rule set on
+# purpose: `paul report` reads exactly one thing from it — events.required_envelope,
+# the columns EVENTS.md names as the envelope — and reads it through the same loader
+# `paul check` uses, so a fixture with a fake loader path would prove nothing.
+version: 1
+
+naming:
+  counter_suffix: _total
+  unit_suffixes: [_seconds, _bytes, _count, _total, _ratio, _info]
+  allow_dimensionless: true
+
+stability:
+  levels: [public, internal, experimental]
+  forbidden_dependencies:
+    - { from: public, on: experimental }
+  forbid_shared_producer_group: true
+  allow_shared_producer_group: []
+  forbidden_words_in_public_names: []
+
+stores:
+  allowed: [prometheus, parquet, postgres, clickhouse, kafka, s3, bigquery, redis]
+  name_is_locator: [prometheus]
+  strict_fails_declared_public: true
+
+verdict:
+  allowed: [verified, declared, missing]
+  require_as_of: true
+
+budget:
+  max_labels_per_family: 5
+  enforce_bound: true
+  max_series_per_family: 90
+  forbid_unbounded_labels: [id, uid, uuid, request_id, trace_id, session_id, user_id, tenant_id]
+
+events:
+  required_envelope: [ts_ns, mono_ns, seq, run_id, type, payload]
+  require_declared_type: true
+  require_typed_promoted_columns: true
+
+status:
+  allowed: [active, idle, deprecated, proposed]
+
+ratchet:
+  mode: new_only
+  fail_on_dead_delta: true

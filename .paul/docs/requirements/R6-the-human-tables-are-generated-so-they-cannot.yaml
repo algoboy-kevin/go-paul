@@ -11,16 +11,19 @@ blocked: false
 criteria:
   - id: R6.1
     text: "Given a registry, when report runs, then every row appears in exactly one stability section with its authored and generated fields."
-    state: not_run
-    evidence_level: unit
+    state: passed
+    evidence: '"if inInventory+inEvents != 1 {" -- cmd/paul/report_test.go:163'
+    evidence_level: integration
   - id: R6.2
     text: "Given a generated report, when report runs again with an unchanged registry, then the files are byte-identical."
-    state: not_run
-    evidence_level: unit
+    state: passed
+    evidence: '"if !bytes.Equal(again, golden) {" -- cmd/paul/report_test.go:74'
+    evidence_level: integration
   - id: R6.3
     text: "Given a registry, when inventory --json runs, then every row is emitted with its generated and authored fields in one stable, versioned JSON object a notebook can read without parsing Markdown."
-    state: not_run
-    evidence_level: unit
+    state: passed
+    evidence: '"if stdout != string(want) {" -- cmd/paul/report_test.go:127'
+    evidence_level: integration
 body: |
   ## Statement
 
