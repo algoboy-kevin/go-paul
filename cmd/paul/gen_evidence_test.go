@@ -280,8 +280,12 @@ func TestGenRefusesDumpsTakenAtDifferentMoments(t *testing.T) {
 // for one release: it is read as exactly one prometheus evidence entry, it says so
 // once, and it produces the same bytes as the flag that replaces it.
 func TestGenWarnsOnceAboutTheDeprecatedExpositionFlag(t *testing.T) {
+	// Both runs pin the same instant: the comparison is bytes, and a run that
+	// takes its verdict clock from the wall would differ whenever the two runs
+	// straddle a second - which is exactly what CI caught and a fast laptop hides.
 	old, deprecatedOut, err := evidenceRun(t, estateSeed(t),
-		"--exposition", fixturePath(t, "estate.prom"))
+		"--exposition", fixturePath(t, "estate.prom"),
+		"--verdict-as-of", "2026-12-14T00:00:00Z")
 	if err != nil {
 		t.Fatalf("gen with --exposition error = %v, want nil\n%s", err, deprecatedOut)
 	}
@@ -289,7 +293,8 @@ func TestGenWarnsOnceAboutTheDeprecatedExpositionFlag(t *testing.T) {
 		t.Fatalf("warning count = %d in %q, want exactly one", got, deprecatedOut)
 	}
 	modern, modernOut, err := evidenceRun(t, estateSeed(t),
-		"--evidence", "prometheus="+fixturePath(t, "estate.prom"))
+		"--evidence", "prometheus="+fixturePath(t, "estate.prom"),
+		"--verdict-as-of", "2026-12-14T00:00:00Z")
 	if err != nil {
 		t.Fatalf("gen with --evidence error = %v, want nil\n%s", err, modernOut)
 	}
