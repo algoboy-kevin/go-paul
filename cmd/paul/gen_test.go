@@ -357,7 +357,7 @@ func TestGenPrintsHowManyRowsPerStoreWereLeftUnverified(t *testing.T) {
 	// not declared.
 	for _, want := range []string{
 		"gen: store parquet: 0 verified, 0 missing, 1 declared",
-		"gen: store prometheus: 4 verified, 2 missing, 0 declared",
+		"gen: store prometheus: 4 verified, 2 missing of 6 rows",
 		"declared is not missing",
 	} {
 		if !strings.Contains(stdout, want) {
@@ -987,19 +987,78 @@ func TestGenRefusesTwoDeferredSitesInOnePackage(t *testing.T) {
 	}
 }
 
-// TestGenRefusesADynamicSiteNoEvidenceFamilyFits is the anti-rot half: an entry
-// that defers its families and gets none is an exemption nobody can review, so the
-// run fails naming the site rather than writing nothing.
-func TestGenRefusesADynamicSiteNoEvidenceFamilyFits(t *testing.T) {
+// TestGenReportsADynamicSiteTheEvidenceNeverReached is the coverage half of the
+// anti-rot rule: an entry that defers its families and gets none is stale only when
+// the artefact demonstrably reaches the site. Against a capture that never reached
+// it, the run records the site as deferred-unexercised and exits 0, because
+// treating "my evidence is small" as "nothing is there" is the false inference this
+// rule has to avoid.
+func TestGenReportsADynamicSiteTheEvidenceNeverReached(t *testing.T) {
 	registryPath := filepath.Join(t.TempDir(), "registry.json")
 	rulesPath := rulesWithDynamicNames(t, familyDynamicEntries)
 
-	_, err := run(t, genFamilyDynamicArgs(t, "family-dynamic", "empty.prom", rulesPath, registryPath)...)
-	if err == nil {
-		t.Fatal("gen error = nil, want a refusal for a deferred site the evidence names nothing for")
+	stdout, err := run(t, genFamilyDynamicArgs(t, "family-dynamic", "empty.prom", rulesPath, registryPath)...)
+	if err != nil {
+		t.Fatalf("gen error = %v, want the run to record the unexercised deferral instead of failing\n%s", err, stdout)
 	}
 	for _, want := range []string{
-		"naming.dynamic_names entry at metrics.go:31",
+		"naming.dynamic_names: metrics.go:31 deferred its families to the evidence",
+		"so nothing was attributed; the deferral is unexercised, not stale",
+		"1 naming.dynamic_names site(s) deferred-unexercised",
+		"0 families attributed to dynamic sites",
+		// The store line carries the coverage the notice quoted.
+		"this artefact covered 0 (0%)",
+	} {
+		if !strings.Contains(stdout, want) {
+			t.Fatalf("stdout = %q, want it to contain %q", stdout, want)
+		}
+	}
+	reg, err := registry.Load(registryPath)
+	if err != nil {
+		t.Fatalf("load the registry: %v", err)
+	}
+	// Nothing was invented: the site contributed no row, and the one declared
+	// family is still recorded as missing rather than removed.
+	if len(reg.Rows) != 1 {
+		t.Fatalf("rows = %v, want only the declared family", reg.Names())
+	}
+	if got := source(t, reg, "fdyn_latched_total", registry.StorePrometheus); got.Verdict != registry.VerdictMissing {
+		t.Fatalf("fdyn_latched_total verdict = %q, want missing: the empty capture was read", got.Verdict)
+	}
+}
+
+// TestGenDistinguishesAnUnexercisedDeferralFromAStaleOne runs the same fixture and
+// the same site against two evidence shapes. A capture that never reaches
+// strategy.go leaves the deferral unexercised; a capture that reaches it and still
+// names no unclaimed family proves the entry stale.
+func TestGenDistinguishesAnUnexercisedDeferralFromAStaleOne(t *testing.T) {
+	rulesPath := rulesWithDynamicNames(t, `  dynamic_names:
+    - {file: strategy.go, line: 26, family: dynamic, why: "the profile supplies the family name at run time"}
+`)
+
+	// Partial coverage: portfolio.go is in the capture, strategy.go is not.
+	narrowPath := filepath.Join(t.TempDir(), "registry.json")
+	stdout, err := run(t, genFamilyDynamicArgs(t, "family-dynamic-narrow", "family-dynamic-narrow.prom", rulesPath, narrowPath)...)
+	if err != nil {
+		t.Fatalf("gen error = %v, want the partial capture to record the deferral and exit 0\n%s", err, stdout)
+	}
+	for _, want := range []string{
+		"naming.dynamic_names: strategy.go:26 deferred its families to the evidence, and this artefact covered 1 of 2 rows (50%), so nothing was attributed; the deferral is unexercised, not stale",
+		"this artefact covered 1 (50%)",
+	} {
+		if !strings.Contains(stdout, want) {
+			t.Fatalf("stdout = %q, want it to contain %q", stdout, want)
+		}
+	}
+
+	// Full coverage over the site's declaration: the same entry is stale.
+	stalePath := filepath.Join(t.TempDir(), "registry.json")
+	_, err = run(t, genFamilyDynamicArgs(t, "family-dynamic-narrow", "family-dynamic-narrow-wide.prom", rulesPath, stalePath)...)
+	if err == nil {
+		t.Fatal("gen error = nil, want a refusal for a deferred site the artefact reached and gave nothing")
+	}
+	for _, want := range []string{
+		"naming.dynamic_names entry at strategy.go:26",
 		"no family in this run's prometheus evidence is unclaimed",
 		"remove the entry",
 	} {
@@ -1007,8 +1066,80 @@ func TestGenRefusesADynamicSiteNoEvidenceFamilyFits(t *testing.T) {
 			t.Fatalf("error = %q, want it to contain %q", err, want)
 		}
 	}
-	if _, statErr := os.Stat(registryPath); statErr == nil {
+	if _, statErr := os.Stat(stalePath); statErr == nil {
 		t.Fatal("gen wrote a registry for a run it refused")
+	}
+}
+
+// coverageArgs is one gen invocation over a coverage fixture, with the evidence,
+// pinned commit and as-of, so only the fixture varies.
+func coverageArgs(t *testing.T, fixture, exposition, registryPath string) []string {
+	t.Helper()
+	root := repoRoot(t)
+	return []string{
+		"gen",
+		"--root", filepath.Join(root, "testdata", fixture),
+		"--evidence", "prometheus=" + filepath.Join(root, "testdata", "exposition", exposition),
+		"--registry", registryPath,
+		"--schema", filepath.Join(root, ".paul", "schema", "registry.schema.json"),
+		"--rules", filepath.Join(root, ".paul", "rules.yaml"),
+		"--git-sha", testCommit,
+		"--verdict-as-of", testAsOf,
+	}
+}
+
+// TestGenLabelsMissingRowsAsArtefactScopedWhenCoverageIsPartial is the card's
+// arithmetic at the command's edge: the evidence covers two of five declared rows,
+// so the store line says so, and the three absent rows are labelled a fact about
+// the capture rather than a dead estate.
+func TestGenLabelsMissingRowsAsArtefactScopedWhenCoverageIsPartial(t *testing.T) {
+	registryPath := filepath.Join(t.TempDir(), "registry.json")
+	stdout, err := run(t, coverageArgs(t, "coverage-partial", "coverage-partial.prom", registryPath)...)
+	if err != nil {
+		t.Fatalf("gen error = %v, want nil\n%s", err, stdout)
+	}
+	want := "gen: store prometheus: 2 verified, 3 missing of 5 rows - this artefact covered 2 (40%): the rest are missing because the evidence is narrow, not because they stopped emitting"
+	if !strings.Contains(stdout, want) {
+		t.Fatalf("stdout = %q, want it to contain %q", stdout, want)
+	}
+
+	// `inventory --json --by-store` reads the same arithmetic off the registry.
+	stdout, err = run(t, "inventory", "--json", "--by-store", "--registry", registryPath)
+	if err != nil {
+		t.Fatalf("inventory error = %v, want nil\n%s", err, stdout)
+	}
+	var doc struct {
+		Stores []registry.StoreCount `json:"stores"`
+	}
+	if err := json.Unmarshal([]byte(stdout), &doc); err != nil {
+		t.Fatalf("decode the catalog: %v\n%s", err, stdout)
+	}
+	if len(doc.Stores) != 1 {
+		t.Fatalf("stores = %+v, want the one prometheus store", doc.Stores)
+	}
+	store := doc.Stores[0]
+	if store.Verified != 2 || store.Missing != 3 || store.Covered != 2 || store.NotCovered != 3 {
+		t.Fatalf("store = %+v, want 2 verified, 3 missing, covered 2, not_covered 3", store)
+	}
+	if store.CoveragePercent() != 40 {
+		t.Fatalf("coverage = %d%%, want 40%%", store.CoveragePercent())
+	}
+}
+
+// TestGenPrintsNoCoverageCaveatWhenTheArtefactReachesEveryRow is the other half:
+// a capture that shows every declared family needs no excuse, so the line carries
+// no caveat.
+func TestGenPrintsNoCoverageCaveatWhenTheArtefactReachesEveryRow(t *testing.T) {
+	registryPath := filepath.Join(t.TempDir(), "registry.json")
+	stdout, err := run(t, coverageArgs(t, "coverage-full", "coverage-full.prom", registryPath)...)
+	if err != nil {
+		t.Fatalf("gen error = %v, want nil\n%s", err, stdout)
+	}
+	if want := "gen: store prometheus: 5 verified, 0 missing of 5 rows"; !strings.Contains(stdout, want) {
+		t.Fatalf("stdout = %q, want it to contain %q", stdout, want)
+	}
+	if strings.Contains(stdout, "artefact covered") {
+		t.Fatalf("stdout = %q, want no coverage caveat for a full artefact", stdout)
 	}
 }
 

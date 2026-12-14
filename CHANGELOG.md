@@ -2,6 +2,34 @@
 
 All notable changes to `paul`. Versions are `MAJOR.MINOR.PATCH`.
 
+## Unreleased (0.1.0) — evidence coverage, so a narrow artefact is not a dead estate
+
+A run whose artefact holds one package of a service and not the rest wrote `18 verified, 67 missing`, and a reader
+concluded the estate was dead. Those rows were not dead: the capture never reached them. `gen`, `inventory --json`
+and `check` now report **coverage** beside the verdicts, and the dead-row machinery only counts rows the artefact
+demonstrably reached.
+
+- Coverage per store is `rows inside the artefact's span / rows that name the store`. A row is inside the span when
+  the store showed it, when another family declared at the same producer position was shown (an artefact that reports
+  one family from `metrics/portfolio.go` has shown it reaches that file), or when the row carries no producer position
+  at all — nothing then says which file the evidence should have reached. It is arithmetic on what the run already
+  knows: no new rule key, and per-row verdicts are unchanged.
+- `gen`'s per-store line now prints `N verified, M missing of T rows`, and adds
+  `this artefact covered K (P%): the rest are missing because the evidence is narrow, not because they stopped
+  emitting` whenever K < T. A store no adapter ran for keeps the old `declared` line.
+- `inventory --json --by-store` carries `covered` and `not_covered` per store beside `verified`, `declared` and
+  `missing`.
+- `check` counts an absent row the artefact never reached as `scoped_count` and prints the store's coverage with it,
+  instead of failing it as a dead row; `dead_count` and its ratchet are computed from the rows inside the span, so a
+  narrow run cannot move the count.
+- `family: dynamic`: an unexercised deferral is stale only when the artefact demonstrably reaches the site. A capture
+  that never reached it leaves the entry **deferred-unexercised** — printed with the run's coverage, counted in the
+  run summary and carried in `check --json` — while the anti-rot refusal still fires when the evidence reached the
+  site and named nothing.
+- Fixtures: `testdata/coverage-partial/` (an artefact covering 2 of 5 declared rows) and `testdata/coverage-full/`
+  (5 of 5); `testdata/family-dynamic-narrow/` with `family-dynamic-narrow.prom` (the artefact never reaches the site)
+  and `family-dynamic-narrow-wide.prom` (it does).
+
 ## Unreleased (0.1.0) — a family set the evidence names: `family: dynamic`
 
 `naming.dynamic_names` can now defer the family names themselves, not only their label set. An entry whose

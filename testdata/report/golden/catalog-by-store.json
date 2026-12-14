@@ -345,31 +345,41 @@
       "store": "kafka",
       "verified": 1,
       "declared": 0,
-      "missing": 0
+      "missing": 0,
+      "covered": 1,
+      "not_covered": 0
     },
     {
       "store": "parquet",
       "verified": 0,
       "declared": 3,
-      "missing": 0
+      "missing": 0,
+      "covered": 0,
+      "not_covered": 3
     },
     {
       "store": "postgres",
       "verified": 0,
       "declared": 2,
-      "missing": 0
+      "missing": 0,
+      "covered": 1,
+      "not_covered": 1
     },
     {
       "store": "prometheus",
       "verified": 2,
       "declared": 2,
-      "missing": 1
+      "missing": 1,
+      "covered": 5,
+      "not_covered": 0
     },
     {
       "store": "s3",
       "verified": 0,
       "declared": 1,
-      "missing": 0
+      "missing": 0,
+      "covered": 0,
+      "not_covered": 1
     }
   ]
 }

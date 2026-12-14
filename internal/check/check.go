@@ -118,6 +118,22 @@ type Report struct {
 	// nobody looked at their store, so the verdict is declared.
 	UnknownCount int
 
+	// ScopedCount is the number of rows the evidence does not show that are
+	// outside what the artefact could speak to: their declaration sits in a file
+	// no observed family comes from, so the artefact never reached them. Their
+	// absence is artefact-scoped, not a death, and they are not counted in
+	// DeadCount.
+	ScopedCount int
+
+	// ScopedRows names those rows, so the caveat is checkable rather than a
+	// number nobody can trace.
+	ScopedRows []string
+
+	// DeferredUnexercised names the `family: dynamic` sites this run's evidence
+	// attributed nothing to: either the artefact never reached the site (the
+	// deferral is unexercised, not stale) or it did and the entry is stale.
+	DeferredUnexercised []string
+
 	// DeadBaseline and DeadDelta are the ratchet: the dead count at the base
 	// revision and the change since it. They are zero when no base was loaded.
 	DeadBaseline int
@@ -209,6 +225,7 @@ func Run(in Input) (Report, error) {
 	for _, o := range in.Observations {
 		c.seen[familyKey(o.Store, o.Family)] = o
 	}
+	c.span, c.reached = c.evidenceSpan()
 
 	if !in.Drift {
 		c.notice("drift not checked: no declarations and no evidence were supplied, so a descriptor with no row (R2.1) and a row with no evidence (R2.2) are not judged")
@@ -239,6 +256,11 @@ type checker struct {
 	report Report
 	// seen is the evidence's observations by store and family.
 	seen map[string]registry.Observation
+	// span is the rows this run's evidence could speak to, by store, and reached
+	// is the declaration files it demonstrated, by store. Both are computed once,
+	// because they are one pass over the same two facts.
+	span    map[string]map[string]bool
+	reached map[string]map[string]bool
 }
 
 func (c *checker) add(v Violation) { c.report.Violations = append(c.report.Violations, v) }

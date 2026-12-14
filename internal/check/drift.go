@@ -2,6 +2,7 @@ package check
 
 import (
 	"fmt"
+	"sort"
 	"strings"
 
 	"github.com/algoboy-kevin/go-paul/internal/registry"
@@ -86,6 +87,7 @@ func (c *checker) checkAuthored() {
 func (c *checker) checkDrift() {
 	if c.in.Drift {
 		c.checkDescriptors()
+		c.checkDeferred()
 	}
 
 	if c.report.Partial {
@@ -95,6 +97,7 @@ func (c *checker) checkDrift() {
 		return
 	}
 
+	scoped := map[string]int{}
 	for _, name := range c.in.Registry.Names() {
 		row := c.in.Registry.Rows[name]
 		// A row is judged through its authoritative home, and only when that home is
@@ -118,6 +121,16 @@ func (c *checker) checkDrift() {
 			}
 			continue
 		}
+		// The evidence does not show the row. Whether that is a death or a fact
+		// about the capture is the span's question: an artefact that never
+		// reached the row's declaration has not looked, and silence is not
+		// absence (R2.2, R5.4).
+		if !c.span[primary.Store][name] {
+			c.report.ScopedCount++
+			c.report.ScopedRows = append(c.report.ScopedRows, name)
+			scoped[primary.Store]++
+			continue
+		}
 		switch row.Status {
 		case registry.StatusActive:
 			c.report.DeadCount++
@@ -136,6 +149,146 @@ func (c *checker) checkDrift() {
 			c.report.IdleRows = append(c.report.IdleRows, name)
 		}
 	}
+	c.scopedNotices(scoped)
+}
+
+// scopedNotices says out loud how much of the store the artefact covered, per
+// store that has rows outside its span. Without the sentence, `dead_count 0` on a
+// narrow capture reads as a healthy estate instead of an unlooked one.
+func (c *checker) scopedNotices(scoped map[string]int) {
+	stores := make([]string, 0, len(scoped))
+	for store := range scoped {
+		stores = append(stores, store)
+	}
+	sort.Strings(stores)
+	for _, store := range stores {
+		covered, total := c.spanCount(store)
+		c.notice("store %s: %d row(s) the evidence does not show are outside what this artefact reached (it covered %d of %d rows, %d%%): their absence is artefact-scoped, not a death (R2.2)",
+			store, scoped[store], covered, total, percent(covered, total))
+	}
+}
+
+// evidenceSpan returns the rows this run's evidence could speak to, by store, and
+// the declaration files it demonstrated.
+//
+// With drift it is this run's own declarations and observations; without it, the
+// registry's verdicts and producer positions, which is what `registry.Spans`
+// computes for `paul inventory`. The rule is the same either way: a row is inside
+// the span when the store showed it, or when the store showed another family
+// declared at the same producer position.
+func (c *checker) evidenceSpan() (map[string]map[string]bool, map[string]map[string]bool) {
+	if !c.in.Drift {
+		return registry.Spans(c.in.Registry), nil
+	}
+	reached := map[string]map[string]bool{}
+	declaredStore := map[string]bool{}
+	for _, d := range c.in.Descriptors {
+		if d.Name == "" {
+			continue
+		}
+		declaredStore[d.Store] = true
+		if _, seen := c.seen[familyKey(d.Store, d.Name)]; !seen {
+			continue
+		}
+		file := registry.ProducerFile(d.Producer)
+		if file == "" {
+			continue
+		}
+		if reached[d.Store] == nil {
+			reached[d.Store] = map[string]bool{}
+		}
+		reached[d.Store][file] = true
+	}
+	span := map[string]map[string]bool{}
+	for _, name := range c.in.Registry.Names() {
+		row := c.in.Registry.Rows[name]
+		file := registry.ProducerFile(row.Producer)
+		for _, source := range row.Sources {
+			if source.Store == "" {
+				continue
+			}
+			if span[source.Store] == nil {
+				span[source.Store] = map[string]bool{}
+			}
+			if _, seen := c.seen[familyKey(source.Store, source.Family(name))]; seen {
+				span[source.Store][name] = true
+				continue
+			}
+			// No declaration for this store reached the run at all, so there is
+			// no position to scope by: the store's own answer stands.
+			if file == "" || !declaredStore[source.Store] || reached[source.Store][file] {
+				span[source.Store][name] = true
+			}
+		}
+	}
+	return span, reached
+}
+
+// spanCount returns how many of one store's data points are inside the span and
+// how many name that store at all.
+func (c *checker) spanCount(store string) (covered, total int) {
+	for _, name := range c.in.Registry.Names() {
+		for _, source := range c.in.Registry.Rows[name].Sources {
+			if source.Store != store {
+				continue
+			}
+			total++
+			if c.span[store][name] {
+				covered++
+			}
+		}
+	}
+	return covered, total
+}
+
+// checkDeferred reports a `family: dynamic` site this run's evidence attributed
+// nothing to.
+//
+// The distinction is coverage, not the entry: when the artefact demonstrably
+// reached the site's declaration and still shows no unclaimed family, the entry
+// is stale and `paul gen` refuses it; when the artefact never reached the site,
+// the deferral is merely unexercised, and a narrow capture is not evidence that
+// the code rotted.
+func (c *checker) checkDeferred() {
+	declared := map[string]bool{}
+	for _, d := range c.in.Descriptors {
+		if d.Name != "" {
+			declared[familyKey(d.Store, d.Name)] = true
+		}
+	}
+	for _, d := range c.in.Descriptors {
+		if !d.Deferred {
+			continue
+		}
+		unclaimed := 0
+		for key, o := range c.seen {
+			if o.Store != d.Store || declared[key] {
+				continue
+			}
+			unclaimed++
+		}
+		if unclaimed > 0 {
+			continue
+		}
+		covered, total := c.spanCount(d.Store)
+		c.report.DeferredUnexercised = append(c.report.DeferredUnexercised, d.Producer)
+		if c.reached[d.Store][registry.ProducerFile(d.Producer)] {
+			c.notice("naming.dynamic_names: %s deferred its families to the evidence, and this artefact reaches that declaration (it covered %d of %d rows, %d%%) yet names no unclaimed family there: the deferral is stale, and paul gen refuses it",
+				d.Producer, covered, total, percent(covered, total))
+			continue
+		}
+		c.notice("naming.dynamic_names: %s deferred its families to the evidence, and this artefact covered %d of %d rows (%d%%), so nothing was attributed; the deferral is unexercised, not stale",
+			d.Producer, covered, total, percent(covered, total))
+	}
+}
+
+// percent is a coverage ratio as a whole percentage, and 100 when there is
+// nothing to miss.
+func percent(covered, total int) int {
+	if total == 0 {
+		return 100
+	}
+	return covered * 100 / total
 }
 
 // checkDescriptors reports a declaration that no row claims (R2.1).

@@ -147,14 +147,21 @@ func runGit(dir string, args ...string) ([]byte, error) {
 
 // deadCount is the number of rows whose evidence was absent while their authored
 // status said active: the count the ratchet may only lower.
+//
+// A row outside the artefact's span is not counted: the base registry was written
+// by some capture, and a capture that never reached a declaration never looked at
+// it, so its row was `missing` without being observed absent. Counting those would
+// let a narrow artefact inflate the baseline and then pass every later run that
+// used an even narrower one.
 func (b *Base) deadCount() int {
+	spans := registry.Spans(b.Registry)
 	count := 0
-	for _, row := range b.Registry.Rows {
+	for name, row := range b.Registry.Rows {
 		idx := row.SourceIndex(registry.StorePrometheus)
 		if idx < 0 {
 			continue
 		}
-		if row.Sources[idx].Verdict == registry.VerdictMissing && row.Status == registry.StatusActive {
+		if row.Sources[idx].Verdict == registry.VerdictMissing && row.Status == registry.StatusActive && spans[registry.StorePrometheus][name] {
 			count++
 		}
 	}
