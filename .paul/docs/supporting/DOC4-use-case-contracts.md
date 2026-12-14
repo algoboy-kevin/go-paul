@@ -77,7 +77,7 @@ no evidence adapter for — it is `declared`, not `missing`.
 "impressions": {
   "shape": "fact", "stability": "internal", "status": "active",
   "definition": "one row per impression, sampled 1:100 with a correction weight",
-  "sample_rate": "0.01", "owner": "feed", "consumer": "ranking analysis",
+  "sample_rate": 0.01, "owner": "feed", "consumer": "ranking analysis",
   "sources": [{"store": "parquet", "locator": "s3://feed/impressions/dt=*/", "role": "primary", "verdict": "declared"}],
   "columns": [{"name": "ts_ns", "type": "int64"}, {"name": "content_id", "type": "string"},
               {"name": "position", "type": "int32"}, {"name": "weight", "type": "float64"}]
@@ -85,8 +85,22 @@ no evidence adapter for — it is `declared`, not `missing`.
 ```
 Traps: `user_id`/`content_id` unbounded; `experiment` bounded until somebody adds the variant hash. Sampled data read as
 complete gives a wrong denominator.
-Check must catch: an experiment metric promoted into a `public` row. **Must not flag:** the sample rate — it is authored,
-declared, and documented.
+```json
+"ranking_score_v2": {
+  "shape": "series", "stability": "experimental", "status": "active",
+  "definition": "mean ranking score of the candidate model, per variant",
+  "aggregation": "ewma", "window": "5m", "unit": "score", "owner": "ranking", "consumer": "none yet",
+  "sources": [{"store": "prometheus", "locator": "metrics: ranking_score_v2", "role": "primary",
+               "type": "gauge", "labels": ["variant"],
+               "series_observed": 3, "cardinality_bound": 4, "verdict": "verified"}]
+}
+```
+
+The `experimental` row is the one a `public` row must never share a `producer_group` with (§2.6's rule), and it is the only
+value of `stability` that would otherwise appear in no contract at all.
+
+Check must catch: that row being depended on by a `public` metric. **Must not flag:** the sampling itself — a declared 1:100 is correct and authored. A *change* to it on an `active` row
+is flagged, because that is the 10x denominator error, not the sampling.
 
 ### 1.4 Multiplayer game backend
 
@@ -121,7 +135,7 @@ Check must catch: a per-match family nobody deleted, so cardinality grows every 
 "authorisations": {
   "shape": "fact", "stability": "public", "status": "active",
   "definition": "one row per authorisation attempt, never sampled, never dropped",
-  "sample_rate": "1", "owner": "money", "consumer": "audit", "retention": "7y",
+  "sample_rate": 1.0, "owner": "money", "consumer": "audit", "retention": "7y",
   "sources": [{"store": "postgres", "locator": "public.authorisations", "role": "primary", "verdict": "declared"},
               {"store": "parquet", "locator": "s3://lake/pay/authorisations/dt=*/", "role": "replica", "verdict": "declared"}],
   "columns": [{"name": "ts_ns", "type": "int64"}, {"name": "amount_minor", "type": "int64"},
@@ -164,7 +178,7 @@ Check must catch: a version label that is really a hash, so every deploy creates
 "job_runs": {
   "shape": "fact", "stability": "internal", "status": "active",
   "definition": "one row per job run: started, finished, failed, with input and output counts",
-  "sample_rate": "1", "owner": "data", "consumer": "on-call",
+  "sample_rate": 1.0, "owner": "data", "consumer": "on-call",
   "sources": [{"store": "parquet", "locator": "s3://lake/job_runs/dt=*/", "role": "primary", "verdict": "declared"}],
   "columns": [{"name": "ts_ns", "type": "int64"}, {"name": "job", "type": "string"},
               {"name": "outcome", "type": "string"}, {"name": "rows_in", "type": "int64"}]
@@ -179,7 +193,8 @@ last night but whose fact rows are still there.
 
 ## 2. What the seven contracts change
 
-Writing them out surfaces four things the current schema cannot express, and one thing it carries for no reason.
+Writing them out surfaces five things the current schema cannot express, one it carries for no reason, and one axis that
+is missing entirely (§2.8).
 
 ### 2.1 One data point, several physical homes
 
@@ -246,7 +261,7 @@ cut is to separate **which shape a field belongs to** from **which domains use t
 | stability | ✓ | ✓ | ✓ | all seven |
 | definition / owner / consumer / status | ✓ | ✓ | ✓ | all seven |
 | sources[].store / locator / role / verdict | ✓ | ✓ | ✓ | all seven |
-| producer / producer_group | ✓ | ✓ | · | the four with source code (quant, crm, social, game) |
+| producer / producer_group | ✓ | ✓ | · | **generated wherever a source extractor reads code**; shown in the CRM row only. A fact produced by a job has no source declaration |
 | type, labels, series_observed, cardinality_bound | ✓ | · | · | quant, crm, social, game, pay, iot, batch — every series |
 | aggregation / window | ✓ | · | · | every `series` row that is not a raw counter |
 | columns[] (typed) | · | ✓ | ✓ | crm, social, game, pay, iot, batch, quant (fills) |
@@ -256,6 +271,10 @@ cut is to separate **which shape a field belongs to** from **which domains use t
 Read down the three shape columns: `series` and `fact`/`snapshot` share identity, ownership and sourcing metadata, and
 their shape-specific fields are otherwise disjoint. That is the property that lets one schema describe all seven without
 a field being carried by a row that cannot use it.
+
+Two fields are used by one domain and are kept deliberately, not by accident: `retention` (payments, §1.5) and
+`stability: experimental` (social, §1.3). The first is a note until a second domain needs it enforced; the second is a
+level the model must have for a `public` row to be able to depend on something it should not.
 
 Nothing here is used by exactly one domain, which is the test that the model is general rather than one project's
 vocabulary with extra fields bolted on.
@@ -290,7 +309,21 @@ data, with no error anywhere.
 Upstream job lineage ("which DAG task wrote this table") is *not* the same gap and is deferrable: offline work joins on
 `run_id` and time window, not on a job name, and `sources[].locator` plus `producer_group` is enough to find the data.
 
-So: the run manifest carries `registry_sha256`. That is a contract on the producer, not a new registry field.
+Three things follow, and the first two are cheap:
+
+- **`registry_commit` alongside `registry_sha256`.** A hash tells a reader *that* the contract changed, not how to get it
+  back; resolving "what did this row say in September" should be one `git show`, not a grep through history for a blob.
+- **The stamp goes in per-file metadata, not only in a run manifest.** A month of data is hourly Parquet files or daily
+  batches, and the registry can legitimately change mid-window — a single tape-level hash is then simply wrong, with no
+  way to notice. Per-file (Parquet key-value header or a manifest row per file) makes a mid-window bump show up as two
+  stamps instead of a silent inconsistency.
+- **`verdict_as_of` (and the evidence adapter's `run_id`) per source.** This is the gap §2.7 does **not** close: verdicts
+  are observations *now*, with no date. A row that was `verified` when the tape was written and is `missing` today reads
+  as a broken contract, when the tape is fine and the sensor was lost since. For month-old-tape work this matters more
+  than upstream job lineage, and it is the field I would still be missing without it.
+
+So the stamp answers *"which contract"*; `verdict_as_of` answers *"was the evidence true when this was written"*. They are
+different questions and a month-old tape needs both.
 
 ## 3. Open decisions
 
@@ -304,8 +337,12 @@ So: the run manifest carries `registry_sha256`. That is a contract on the produc
    *Recommendation: adopt in this form.*
 4. **`role` on every source?** A single-source row could omit it. *Recommendation: required, `primary` by default on
    write, so the matrix is uniform.*
-5. **Run manifests record `registry_sha256` (§2.7).** Without it a tape has no contract version, and the whole point of
-   the stamp is lost at the boundary. *Recommendation: adopt — a producer-side requirement, not a registry field.*
+5. **Contract provenance on the tape (§2.7).** Three parts, all producer-side, none of them a new registry field:
+   **5a** `registry_sha256` + `registry_commit` in per-file metadata (not only a run manifest — a month of data spans a
+   registry bump); **5b** `verdict_as_of` (plus the evidence adapter's `run_id`) on every source verdict, because a verdict
+   is an observation with a date, and an undated `missing` will be misread as a broken contract when the tape is fine;
+   **5c** the stamp stays file-level so a mid-window bump is visible as two stamps.
+   *Recommendation: adopt all three. 5b is the one a month-old tape actually needs.*
 6. **`unit` per source: option A or B in §2.8?** *Recommendation: B — canonical `unit` on the row, `sources[].unit_scale`
    for a physical difference.* This axis was missing from the first three drafts; it is cheap now and a migration later.
 7. **Environment (prod/staging) coordinates.** Not in scope, and the most likely next change: a staging Prometheus and a
