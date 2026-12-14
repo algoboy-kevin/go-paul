@@ -1,0 +1,30 @@
+{
+  "types": [
+    {
+      "type": "R1",
+      "schema": "rec1.orders.v1",
+      "ev": [
+        "intent_place",
+        "intent_cancel",
+        "dropped_no_token",
+        "dropped_oms_full",
+        "result",
+        "stream_ack",
+        "stream_reject",
+        "stream_canceled",
+        "stream_cancel_reject",
+        "stream_expired"
+      ]
+    },
+    {
+      "type": "R8",
+      "schema": "rec1.manifest.v1",
+      "ev": [
+        "start",
+        "clock",
+        "config_reload",
+        "stop"
+      ]
+    }
+  ]
+}

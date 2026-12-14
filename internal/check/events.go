@@ -23,16 +23,20 @@ func IsParquetType(t string) bool { return containsString(ParquetTypes, t) }
 // list, so a venue, a tenant or a device is a project's promoted column and never
 // an envelope field paul insists on.
 func (c *checker) checkEvents() {
-	if c.in.Rules.Events.RequireDeclaredType {
+	if c.in.Rules.Events.RequireDeclaredType && c.in.TypeRegistry == nil {
 		// The key is read so a rule file that names it loads, but v0.1.0 has no
-		// second schema for a fact to disagree with: the row itself is the declared
-		// type (R7.2's artifact was retired with the store model). Saying so on every
-		// run is the difference between a gap and a rule a reader believes is
-		// enforced.
+		// second schema for a fact to disagree with when no registry is supplied:
+		// the row itself is the only declared type. Saying so on every run is the
+		// difference between a gap and a rule a reader believes is enforced. With
+		// --type-registry supplied the comparison runs instead and this notice is
+		// retired (R11, S4).
 		c.notice("rules.events.require_declared_type is not enforced in v0.1.0: a fact row is its own declared type, so there is no separate event-type registry to disagree with (R7.2 has no artifact)")
 	}
 	for _, name := range c.in.Registry.Names() {
 		row := c.in.Registry.Rows[name]
+		if row.Shape == registry.ShapeFact && c.in.Rules.Events.RequireDeclaredType && c.in.TypeRegistry != nil {
+			c.checkDeclaredType(name, row)
+		}
 		for i, source := range row.Sources {
 			if row.Shape == registry.ShapeFact {
 				c.checkEnvelope(name, row, i, source)
@@ -142,4 +146,149 @@ func (c *checker) checkEvEnum(name string, row registry.Row, source registry.Sou
 			Source: row.Producer,
 		})
 	}
+}
+
+// checkDeclaredType judges one fact row against the supplied type registry (R11,
+// S4): the row names a schema the registry declares, its source columns are among
+// the columns its type declares when the entry states them, and its ev enum equals
+// the entry's as a set.
+//
+// Every finding here is a failing violation, never a notice: supplying the registry
+// is what retires the 0.1.0 notice, and half-enforcing the rule would be the same
+// gap the notice existed to confess.
+func (c *checker) checkDeclaredType(name string, row registry.Row) {
+	if row.Schema == "" {
+		c.add(Violation{
+			Code:   CodeSchemaMissing,
+			Rule:   "R11.5 / S4 / rules.events.require_declared_type",
+			Row:    name,
+			Detail: fmt.Sprintf("the fact %q declares no schema and a type registry is supplied, so check has nothing to match the row against (%d type%s declared)", name, len(c.in.TypeRegistry.Types), plural(len(c.in.TypeRegistry.Types))),
+			Fix:    fmt.Sprintf("author rows[%q].schema with the type schema this fact carries, one of %s", name, listQuoted(c.in.TypeRegistry.Schemas())),
+			Source: row.Producer,
+		})
+		return
+	}
+	spec, ok := c.in.TypeRegistry.Get(row.Schema)
+	if !ok {
+		c.add(Violation{
+			Code:    CodeUndeclaredType,
+			Rule:    "R11.2 / S4 / rules.events.require_declared_type",
+			Row:     name,
+			Subject: row.Schema,
+			Detail:  fmt.Sprintf("the fact %q declares the schema %q, and the supplied type registry declares %s: the row names a type the registry does not", name, row.Schema, listQuoted(c.in.TypeRegistry.Schemas())),
+			Fix:     fmt.Sprintf("declare %q in the type registry, or set rows[%q].schema to a schema the registry declares", row.Schema, name),
+			Source:  row.Producer,
+		})
+		return
+	}
+	c.checkDeclaredColumns(name, row, spec)
+	c.checkDeclaredEv(name, row, spec)
+}
+
+// checkDeclaredColumns reports each column a fact home declares that its type does
+// not (R11.3).
+//
+// The entry states the contract only when it lists columns: an entry with no
+// columns says nothing about them, and inventing a failure from silence is the
+// false inference paul exists to prevent. One finding per column and row, even
+// when two homes declare the same undeclared column, because fixing the registry
+// entry or the column is one act, not one per home.
+func (c *checker) checkDeclaredColumns(name string, row registry.Row, spec TypeSpec) {
+	if len(spec.Columns) == 0 {
+		return
+	}
+	declared := make(map[string]bool, len(spec.Columns))
+	names := make([]string, 0, len(spec.Columns))
+	for _, column := range spec.Columns {
+		declared[column.Name] = true
+		names = append(names, column.Name)
+	}
+	reported := make(map[string]bool, len(row.Sources))
+	for i, source := range row.Sources {
+		for _, column := range source.Columns {
+			if declared[column.Name] || reported[column.Name] {
+				continue
+			}
+			reported[column.Name] = true
+			c.add(Violation{
+				Code:    CodeColumnUndeclared,
+				Rule:    "R11.3 / S4 / rules.events.require_declared_type",
+				Row:     name,
+				Subject: column.Name,
+				Detail: fmt.Sprintf("the %s home of the fact %q declares the column %q, and the type registry entry %q declares %s: a column the type does not name is a value no reader of that type can decode",
+					source.Store, name, column.Name, spec.Schema, listQuoted(names)),
+				Fix: fmt.Sprintf("add {\"name\": %q, \"type\": %q} to the type registry entry %q, or remove rows[%q].sources[%d].columns[%q] from the fact",
+					column.Name, column.Type, spec.Schema, name, i, column.Name),
+				Source: row.Producer,
+			})
+		}
+	}
+}
+
+// checkDeclaredEv compares the ev enum a fact row declares with its type's enum
+// (R11.4).
+//
+// The comparison is a set, not a list: two declarations of the same values in a
+// different order disagree about nothing, while one side absent or empty against a
+// non-empty other is a real disagreement and is named as such. The finding names
+// both sets so a reader can see which side is wrong without opening either file.
+func (c *checker) checkDeclaredEv(name string, row registry.Row, spec TypeSpec) {
+	if evSetEqual(row.Ev, spec.Ev) {
+		return
+	}
+	c.add(Violation{
+		Code:    CodeEvMismatch,
+		Rule:    "R11.4 / S4 / rules.events.require_declared_type",
+		Row:     name,
+		Subject: spec.Schema,
+		Detail: fmt.Sprintf("the fact %q declares ev %s and the type registry entry %q declares ev %s: the row and the type disagree about the closed set of values the fact's ev column may carry",
+			name, evSetText(row.Ev), spec.Schema, evSetText(spec.Ev)),
+		Fix:    fmt.Sprintf("make rows[%q].ev and the type registry entry %q list the same values, or drop the entry's ev list if that type has no closed enum", name, spec.Schema),
+		Source: row.Producer,
+	})
+}
+
+// evSet returns the distinct values of an enum as a lookup, so a comparison is one
+// pass per side and order cannot decide it.
+func evSet(values []string) map[string]bool {
+	set := make(map[string]bool, len(values))
+	for _, value := range values {
+		set[value] = true
+	}
+	return set
+}
+
+// evSetEqual reports whether two enums carry the same values, order-insensitive.
+// One side empty and the other non-empty is not equal: "no enum" and "this enum"
+// are different contracts.
+func evSetEqual(a, b []string) bool {
+	left, right := evSet(a), evSet(b)
+	if len(left) != len(right) {
+		return false
+	}
+	for value := range left {
+		if !right[value] {
+			return false
+		}
+	}
+	return true
+}
+
+// evSetText renders an enum for a message: distinct values in the order the file
+// lists them, and "no values" for an absent one, so a finding names both sides even
+// when one of them is empty.
+func evSetText(values []string) string {
+	seen := make(map[string]bool, len(values))
+	unique := make([]string, 0, len(values))
+	for _, value := range values {
+		if seen[value] {
+			continue
+		}
+		seen[value] = true
+		unique = append(unique, value)
+	}
+	if len(unique) == 0 {
+		return "no values"
+	}
+	return "[" + strings.Join(unique, ", ") + "]"
 }

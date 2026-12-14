@@ -40,6 +40,10 @@ const (
 	CodeColumnType          = "event.column-type"
 	CodeEvUnobserved        = "event.ev-unobserved"
 	CodeEvUndeclared        = "event.ev-undeclared"
+	CodeSchemaMissing       = "event.schema-missing"
+	CodeUndeclaredType      = "event.undeclared-type"
+	CodeColumnUndeclared    = "event.column-undeclared"
+	CodeEvMismatch          = "event.ev-mismatch"
 )
 
 // Violation is one finding, addressed the way a reader can act on it: what is
@@ -192,6 +196,13 @@ type Input struct {
 
 	// Rules is the policy half of the contract.
 	Rules Rules
+
+	// TypeRegistry is the declared type registry --type-registry supplied, nil
+	// when the flag was absent. With a registry supplied and
+	// rules.events.require_declared_type true, every fact row is judged against
+	// it and the 0.1.0 notice is retired (R11, S4); without one, the notice
+	// stands and no type-registry finding is raised (R11.6).
+	TypeRegistry *TypeRegistry
 
 	// Descriptors and Observations are what an extractor found this run. They are
 	// empty when Drift is false.

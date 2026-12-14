@@ -1,0 +1,18 @@
+{
+  "types": [
+    {
+      "type": "R1",
+      "schema": "svc.job_runs.v1",
+      "columns": [
+        {"name": "ts_ns", "type": "int64"},
+        {"name": "mono_ns", "type": "int64"},
+        {"name": "seq", "type": "int64"},
+        {"name": "run_id", "type": "string"},
+        {"name": "type", "type": "string"},
+        {"name": "payload", "type": "string"},
+        {"name": "outcome", "type": "string"}
+      ],
+      "ev": ["intent_place", "result"]
+    }
+  ]
+}

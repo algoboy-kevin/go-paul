@@ -1,0 +1,109 @@
+{
+  "schema_version": 2,
+  "view": "complete",
+  "rows": {
+    "health_ratio": {
+      "producer": "svc/metrics.go:17",
+      "producer_group": "svc",
+      "shape": "series",
+      "stability": "internal",
+      "unit": "ratio",
+      "definition": "maintenance margin health ratio",
+      "owner": "svc",
+      "status": "active",
+      "sources": [
+        {
+          "store": "prometheus",
+          "role": "primary",
+          "type": "gauge",
+          "series_observed": 1,
+          "verdict": "verified",
+          "verdict_as_of": "2026-12-14T00:00:00Z",
+          "evidence_run_id": "sha256:check-fixture"
+        }
+      ]
+    },
+    "job_runs": {
+      "producer": "svc/metrics.go:1",
+      "producer_group": "svc",
+      "shape": "fact",
+      "stability": "internal",
+      "unit": "count",
+      "definition": "one row per job run, started and finished with its counts",
+      "owner": "svc",
+      "status": "active",
+      "sample_rate": 1,
+      "schema": "svc.job_runs.v1",
+      "ev": [
+        "intent_place"
+      ],
+      "sources": [
+        {
+          "store": "parquet",
+          "locator": "s3://lake/job_runs/dt=*/",
+          "role": "primary",
+          "columns": [
+            {
+              "name": "ts_ns",
+              "type": "int64"
+            },
+            {
+              "name": "mono_ns",
+              "type": "int64"
+            },
+            {
+              "name": "seq",
+              "type": "int64"
+            },
+            {
+              "name": "run_id",
+              "type": "string"
+            },
+            {
+              "name": "type",
+              "type": "string"
+            },
+            {
+              "name": "payload",
+              "type": "string"
+            },
+            {
+              "name": "outcome",
+              "type": "string"
+            }
+          ],
+          "verdict": "declared",
+          "verdict_as_of": "2026-12-14T00:00:00Z"
+        }
+      ]
+    },
+    "orders_total": {
+      "producer": "svc/metrics.go:12",
+      "producer_group": "svc",
+      "shape": "series",
+      "stability": "public",
+      "unit": "count",
+      "definition": "orders accepted in the window, by plan",
+      "consumer": "the status page",
+      "owner": "svc",
+      "status": "active",
+      "aggregation": "cumulative",
+      "sources": [
+        {
+          "store": "prometheus",
+          "role": "primary",
+          "cardinality_bound": 4,
+          "cardinality_note": "plans(4) = 4",
+          "type": "counter",
+          "labels": [
+            "plan"
+          ],
+          "series_observed": 2,
+          "verdict": "verified",
+          "verdict_as_of": "2026-12-14T00:00:00Z",
+          "evidence_run_id": "sha256:check-fixture"
+        }
+      ]
+    }
+  }
+}
