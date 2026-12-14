@@ -1,6 +1,6 @@
 ---
 id: "F3"
-title: "Report generator: CORE, STRATEGY and EVENTS from the registry"
+title: "Report generator: the inventory and the event tables"
 layer: "internal"
 state: "planned"
 needs: []
@@ -14,8 +14,9 @@ body: ""
 
 ## Outcome
 
-`paul report` renders the human tables into `.paul/docs/`: `CORE.md` (tier 0 and 1, the strategy-agnostic estate),
-`STRATEGY.md` (tier 2, one section per family) and `EVENTS.md` (tier 3, the envelope and the type registry).
+`paul report` renders the human tables into `.paul/docs/`: `INVENTORY.md` (every metric, in one section per stability
+level) and `EVENTS.md` (the envelope and the type registry). Sections are named after the promise (`public`, `internal`,
+`experimental`), never after a domain's layers — a `CORE.md` is meaningless to a CRM and a `STRATEGY.md` to a game.
 
 `paul inventory --json` emits the same rows as one stable, versioned JSON object, so a notebook or a script reads the
 registry directly instead of parsing Markdown.
@@ -25,7 +26,7 @@ no-op or a reviewable diff.
 
 ## Boundary
 
-Does not edit the registry and does not decide what belongs in which tier; it renders what the registry says. The
+Does not edit the registry and does not decide a row's stability; it renders what the registry says. The
 JSON export is a view of the registry, not a second contract: it carries no field the registry does not have.
 
 ## Acceptance

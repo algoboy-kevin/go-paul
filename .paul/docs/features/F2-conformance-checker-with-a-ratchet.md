@@ -15,7 +15,7 @@ body: ""
 ## Outcome
 
 `paul check` compares the registry against the source and the exposition and fails on drift: a descriptor with no row,
-a row with no descriptor, a tier-0 row that names or depends on a strategy, a unit or label that breaks the rules, a
+a row with no descriptor, a public row that carries a word the project forbids, or that shares a producer group with an experimental one, a unit or label that breaks the rules, a
 cardinality over budget, and an event payload that breaks the envelope — plus an absent series whose authored status
 is not `idle`, and any growth in the dead count.
 

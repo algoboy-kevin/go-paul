@@ -10,7 +10,7 @@ needs: [R1]
 blocked: false
 criteria:
   - id: R6.1
-    text: "Given a registry, when report runs, then every row appears in exactly one tier table with its authored and generated fields."
+    text: "Given a registry, when report runs, then every row appears in exactly one stability section with its authored and generated fields."
     state: not_run
     evidence_level: unit
   - id: R6.2
@@ -24,7 +24,7 @@ criteria:
 body: |
   ## Statement
 
-  Given a registry, when report runs, then CORE.md, STRATEGY.md and EVENTS.md are written from it and a second run is byte-identical.
+  Given a registry, when report runs, then INVENTORY.md and EVENTS.md are written from it and a second run is byte-identical.
 
   ## Rationale
 
@@ -32,6 +32,6 @@ body: |
 
   ## Acceptance
 
-  * **R6.1** - Given a registry, when report runs, then every row appears in exactly one tier table with its authored and generated fields.
+  * **R6.1** - Given a registry, when report runs, then every row appears in exactly one stability section with its authored and generated fields.
   * **R6.2** - Given a generated report, when report runs again with an unchanged registry, then the files are byte-identical.
   * **R6.3** - Given a registry, when inventory --json runs, then every row is emitted with its generated and authored fields in one stable, versioned JSON object a notebook can read without parsing Markdown.

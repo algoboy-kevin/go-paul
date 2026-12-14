@@ -15,7 +15,7 @@ body: ""
 ## Outcome
 
 `paul diff <revA> [<revB>]` compares two registry revisions and prints one classification per data point: appeared,
-vanished, unit-changed, type-changed, tier-changed or unchanged. `--json` emits the same classification for a notebook;
+vanished, unit-changed, type-changed, stability-changed or unchanged. `--json` emits the same classification for a notebook;
 `--strict` turns a removal, a type change or a unit change into a failure.
 
 This is the answer to the question a data scientist actually asks — *why does this tape disagree with the documents?* —
@@ -28,6 +28,6 @@ month with no checkout of the code that produced it.
 
 ## Acceptance
 
-On the go-mm-driver estate, `diff v0.2.0 v0.2.1` must classify the six never-emitted series as `unchanged` (absent
-then, absent now) rather than confusing them with a removal, and must classify a renamed series as `vanished` plus
+Between two tagged revisions of a real repository, `diff` must classify a never-emitted family as `unchanged` (absent
+then, absent now) rather than confusing it with a removal, and must classify a renamed series as `vanished` plus
 `appeared`. Deferred to 0.2.0: it is the second release's feature, not the first.

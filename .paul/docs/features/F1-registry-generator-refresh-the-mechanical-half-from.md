@@ -37,11 +37,11 @@ only be proven by something that could have seen the series and did not.
 
 ## Boundary
 
-Does not decide tiers, stores, definitions, aggregation or consumers — those are authored. Does not resolve a
+Does not decide stability, stores, definitions, aggregation or consumers — those are authored. Does not resolve a
 revision from a month ago: it stamps the current one, and `diff` (F4, 0.2.0) compares two. Does not start a service, and does not query a
 Prometheus server: it reads an exposition file or a URL the operator passes.
 
 ## Acceptance
 
-A registry generated from the go-mm-driver tree records the six `mm_portfolio_*` series that exist and leaves the six
-that never emit out of `exists`, which is exactly the failure this tool exists to catch.
+Given two saved expositions of the same service, one from before a family stopped emitting and one from after, the same
+input produces rows that differ exactly in `emitted` and `series_observed` — which is the failure this tool exists to catch.
