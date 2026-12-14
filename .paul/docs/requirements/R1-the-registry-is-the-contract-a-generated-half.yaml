@@ -12,12 +12,12 @@ criteria:
   - id: R1.1
     text: "Given a registry row for a series that exists, when a gen pass merges them, then name, type, unit, labels, series_observed and producer match the source and the exposition."
     state: passed
-    evidence: '"if !reflect.DeepEqual(row, want) {" -- internal/registry/merge_test.go:65'
+    evidence: '"if !reflect.DeepEqual(row.Sources[0], want) {" -- internal/registry/merge_test.go:90'
     evidence_level: unit
   - id: R1.2
     text: "Given authored fields (shape, store, locator, stability, definition, consumer, owner, aggregation, window) on a row, when a gen pass merges them, then those fields are unchanged."
     state: passed
-    evidence: '"if !reflect.DeepEqual(gotAuthored, wantAuthored) {" -- internal/registry/merge_test.go:121'
+    evidence: '"if gotRow, wantRow := authoredRowHalf(got.Rows["mm_x"]), authoredRowHalf(tc.row); !reflect.DeepEqual(gotRow, wantRow) {" -- internal/registry/merge_test.go:155'
     evidence_level: unit
   - id: R1.3
     text: "Given a row whose authored half is missing a field, when check runs, then it reports the row, the field and the fix."
@@ -26,7 +26,7 @@ criteria:
   - id: R1.4
     text: "Given a row, when a gen pass merges them, then emission (exists, absent) is written in the generated half while the authored status is untouched, so the two can never disagree about the same field."
     state: passed
-    evidence: '"if got.Rows["mm_x_usd"].Status != tc.wantStatus {" -- internal/registry/merge_test.go:174'
+    evidence: '"if got.Rows["mm_order_latency_seconds"].Status != registry.StatusActive {" -- cmd/paul/gen_test.go:180'
     evidence_level: unit
 body: |
   ## Statement

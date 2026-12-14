@@ -1,0 +1,75 @@
+{
+  "schema_version": 2,
+  "view": "complete",
+  "rows": {
+    "public.tenants": {
+      "shape": "snapshot",
+      "stability": "internal",
+      "unit": "count",
+      "definition": "one row per tenant account",
+      "consumer": "admin console",
+      "owner": "growth",
+      "status": "active",
+      "row_estimated": 18400,
+      "sources": [
+        {
+          "store": "postgres",
+          "locator": "public.tenants",
+          "role": "primary",
+          "columns": [
+            {
+              "name": "id",
+              "type": "string"
+            },
+            {
+              "name": "plan",
+              "type": "string"
+            },
+            {
+              "name": "created_at",
+              "type": "int64"
+            }
+          ],
+          "verdict": "declared",
+          "verdict_as_of": "2026-11-30T09:00:00Z"
+        }
+      ]
+    },
+    "webhook_delivery_failures_total": {
+      "producer": "internal/webhook/metrics.go:8",
+      "producer_group": "internal/webhook",
+      "shape": "series",
+      "stability": "public",
+      "unit": "count",
+      "definition": "failed webhook deliveries in the window, per plan bucket",
+      "consumer": "status page",
+      "owner": "integrations",
+      "status": "active",
+      "aggregation": "cumulative",
+      "sources": [
+        {
+          "store": "prometheus",
+          "locator": "metrics: webhook_failures",
+          "role": "primary",
+          "cardinality_bound": 4,
+          "cardinality_note": "plans(4) = 4",
+          "type": "counter",
+          "labels": [
+            "plan"
+          ],
+          "series_observed": 4,
+          "verdict": "verified",
+          "verdict_as_of": "2026-12-14T00:00:00Z",
+          "evidence_run_id": "sha256:2082898faef78c9e61b97dfcc2365d53c961d97b059e8c3c6e417fd05a9c25d2"
+        },
+        {
+          "store": "s3",
+          "locator": "s3://lake/crm/metrics/webhook_failures/",
+          "role": "replica",
+          "verdict": "declared",
+          "verdict_as_of": "2026-11-30T09:00:00Z"
+        }
+      ]
+    }
+  }
+}

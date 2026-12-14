@@ -1,0 +1,24 @@
+# HELP pipeline_freshness Now minus the maximum output timestamp for the table.
+# TYPE pipeline_freshness gauge
+pipeline_freshness{table="fills"} 1
+pipeline_freshness{table="orders"} 1
+pipeline_freshness{table="positions"} 1
+pipeline_freshness{table="nav"} 1
+pipeline_freshness{table="trades"} 1
+pipeline_freshness{table="quotes"} 1
+pipeline_freshness{table="marks"} 1
+pipeline_freshness{table="funding"} 1
+pipeline_freshness{table="balances"} 1
+pipeline_freshness{table="transfers"} 1
+pipeline_freshness{table="withdrawals"} 1
+pipeline_freshness{table="deposits"} 1
+pipeline_freshness{table="accounts"} 1
+pipeline_freshness{table="users"} 1
+pipeline_freshness{table="sessions"} 1
+pipeline_freshness{table="events"} 1
+pipeline_freshness{table="audit"} 1
+pipeline_freshness{table="snapshots"} 1
+pipeline_freshness{table="summary"} 1
+pipeline_freshness{table="quality"} 1
+pipeline_freshness{table="lineage"} 1
+pipeline_freshness{table="lineage_v2"} 1

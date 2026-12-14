@@ -1,0 +1,72 @@
+{
+  "schema_version": 2,
+  "view": "complete",
+  "rows": {
+    "job_runs": {
+      "shape": "fact",
+      "stability": "internal",
+      "unit": "count",
+      "definition": "one row per job run: started, finished, failed, with input and output counts",
+      "consumer": "on-call",
+      "owner": "data",
+      "status": "active",
+      "sample_rate": 1,
+      "sources": [
+        {
+          "store": "parquet",
+          "locator": "s3://lake/job_runs/dt=*/",
+          "role": "primary",
+          "columns": [
+            {
+              "name": "ts_ns",
+              "type": "int64"
+            },
+            {
+              "name": "job",
+              "type": "string"
+            },
+            {
+              "name": "outcome",
+              "type": "string"
+            },
+            {
+              "name": "rows_in",
+              "type": "int64"
+            }
+          ],
+          "verdict": "declared",
+          "verdict_as_of": "2026-11-30T09:00:00Z"
+        }
+      ]
+    },
+    "pipeline_freshness_seconds": {
+      "producer": "pipeline/metrics.go:8",
+      "producer_group": "pipeline",
+      "shape": "series",
+      "stability": "public",
+      "unit": "seconds",
+      "definition": "now - max(output timestamp) for the table",
+      "consumer": "analyst SLAs",
+      "owner": "data",
+      "status": "active",
+      "aggregation": "instant",
+      "sources": [
+        {
+          "store": "prometheus",
+          "locator": "metrics: pipeline_freshness",
+          "role": "primary",
+          "cardinality_bound": 30,
+          "cardinality_note": "tables(22) = 22, bounded at 30",
+          "type": "gauge",
+          "labels": [
+            "table"
+          ],
+          "series_observed": 22,
+          "verdict": "verified",
+          "verdict_as_of": "2026-12-14T00:00:00Z",
+          "evidence_run_id": "sha256:ba6b53696d88c79341bee4b55fb69f0fab4325cd51ad911a0b940780261325ff"
+        }
+      ]
+    }
+  }
+}

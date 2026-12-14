@@ -12,30 +12,32 @@ criteria:
   - id: R4.1
     text: "Given an exposition containing a series, when a gen pass merges them, then that series' row has status exists."
     state: passed
-    evidence: '"if row.Emitted != EmittedExists {" -- internal/registry/merge_test.go:198'
+    evidence: '"if source.Verdict != VerdictVerified {" -- internal/registry/merge_test.go:231'
     evidence_level: unit
   - id: R4.2
     text: "Given a descriptor declared in source whose series is absent from the exposition, when a gen pass merges them, then the row is not marked exists."
     state: passed
-    evidence: '"if row.Emitted != EmittedAbsent {" -- internal/registry/merge_test.go:220'
+    evidence: '"if source.Verdict != VerdictMissing {" -- internal/registry/merge_test.go:258'
     evidence_level: unit
   - id: R4.3
     text: "Given a saved exposition file and no running service, when a gen pass merges them against the file, then it produces the same rows as a live scrape."
     state: passed
-    evidence: '"if !bytes.Equal(fromFile, fromURL) {" -- cmd/paul/gen_test.go:351'
+    evidence: '"if !bytes.Equal(fromFile, fromURL) {" -- cmd/paul/gen_test.go:531'
     evidence_level: unit
   - id: R4.4
     text: "Given a metric family whose labels make it emit no series until its first observation, when the series is absent from the exposition, then the row is marked absent rather than dead, and only an authored status of idle exempts it from the R2.2 failure."
     state: passed
-    evidence: '"if row.Status != StatusIdle {" -- internal/registry/merge_test.go:250'
+    evidence: '"if source.Verdict != VerdictMissing || source.SeriesObserved == nil || *source.SeriesObserved != 0 {" -- internal/registry/merge_test.go:630'
     evidence_level: unit
   - id: R4.5
     text: "Given a store with no evidence adapter, when a gen pass writes the registry, then its sources are declared and the run prints how many rows per store were left unverified, because silence from an adapter nobody ran is not evidence of absence."
-    state: not_run
-    evidence_level: unit
+    state: passed
+    evidence: '""gen: store parquet: 0 verified, 0 missing, 1 declared"," -- cmd/paul/gen_test.go:359'
+    evidence_level: integration
   - id: R4.6
     text: "Given a verdict, when it is written, then it carries verdict_as_of and the evidence run identity, because a verdict is an observation at a moment and an undated one will be misread years later."
-    state: not_run
+    state: passed
+    evidence: '"if source.VerdictAsOf != "2026-12-14T00:00:00Z" || source.EvidenceRunID != "sha256:new" {" -- internal/registry/merge_test.go:237'
     evidence_level: unit
 body: |
   ## Statement

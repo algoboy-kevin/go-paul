@@ -1,95 +1,151 @@
 {
-  "schema_version": 1,
+  "schema_version": 2,
   "view": "complete",
   "rows": {
     "fill": {
-      "type": "untyped",
-      "labels": [],
-      "series_observed": 0,
-      "emitted": "absent",
+      "shape": "fact",
       "stability": "public",
-      "store": "parquet",
+      "unit": "count",
       "definition": "one fill acknowledged by a venue, with the numbers it carried",
       "consumer": "execution review and the tape replay",
       "owner": "kevin",
       "status": "active",
-      "promoted_columns": [
+      "sources": [
         {
-          "name": "fill_qty",
-          "parquet_type": "float64"
-        },
+          "store": "parquet",
+          "locator": "s3://lake/fills/dt=*/",
+          "role": "primary",
+          "verdict": "declared",
+          "verdict_as_of": "2026-12-01T00:00:00Z",
+          "columns": [
+            {
+              "name": "fill_qty",
+              "type": "float64"
+            },
+            {
+              "name": "venue",
+              "type": "string"
+            }
+          ]
+        }
+      ]
+    },
+    "go_goroutines": {
+      "shape": "series",
+      "stability": "internal",
+      "unit": "count",
+      "definition": "goroutines that currently exist in the service",
+      "consumer": "the runtime health panel",
+      "owner": "kevin",
+      "status": "active",
+      "aggregation": "instant",
+      "sources": [
         {
-          "name": "venue",
-          "parquet_type": "string"
+          "store": "prometheus",
+          "role": "primary",
+          "verdict": "declared",
+          "verdict_as_of": "2026-12-01T00:00:00Z"
         }
       ]
     },
     "mm_fills_total": {
-      "type": "counter",
-      "labels": [
-        "side",
-        "symbol"
-      ],
-      "series_observed": 3,
-      "producer": "internal/obs/metrics.go:41",
-      "emitted": "exists",
+      "shape": "series",
       "stability": "public",
-      "store": "prometheus",
+      "unit": "count",
       "definition": "count of fills acknowledged by the venue, by symbol and side",
       "consumer": "the core execution panel",
       "owner": "kevin",
       "status": "active",
       "aggregation": "cumulative",
-      "cardinality_bound": "symbols(2) * sides(2) = 4"
+      "sources": [
+        {
+          "store": "prometheus",
+          "role": "primary",
+          "cardinality_bound": 4,
+          "cardinality_note": "symbols(2) * sides(2) = 4",
+          "verdict": "declared",
+          "verdict_as_of": "2026-12-01T00:00:00Z"
+        }
+      ]
+    },
+    "mm_gms_shadow_picks_total": {
+      "shape": "series",
+      "stability": "experimental",
+      "unit": "count",
+      "definition": "shadow picks the ranking model made, and nobody acted on",
+      "consumer": "strategy review",
+      "owner": "kevin",
+      "status": "active",
+      "aggregation": "cumulative",
+      "sources": [
+        {
+          "store": "prometheus",
+          "role": "primary",
+          "cardinality_bound": 8,
+          "cardinality_note": "models(8) = 8",
+          "verdict": "declared",
+          "verdict_as_of": "2026-12-01T00:00:00Z"
+        }
+      ]
     },
     "mm_health_ratio": {
-      "type": "gauge",
-      "labels": [],
-      "series_observed": 1,
-      "producer": "internal/obs/metrics.go:52",
-      "emitted": "exists",
+      "shape": "series",
       "stability": "internal",
-      "store": "prometheus",
+      "unit": "ratio",
       "definition": "maintenance margin health ratio at the last tick",
       "consumer": "the portfolio risk panel",
       "owner": "kevin",
       "status": "active",
-      "aggregation": "instant"
+      "aggregation": "instant",
+      "sources": [
+        {
+          "store": "prometheus",
+          "role": "primary",
+          "verdict": "declared",
+          "verdict_as_of": "2026-12-01T00:00:00Z"
+        }
+      ]
     },
     "mm_order_latency_seconds": {
-      "type": "histogram",
-      "labels": [
-        "venue"
-      ],
-      "series_observed": 0,
-      "producer": "internal/obs/metrics.go:63",
-      "emitted": "exists",
+      "shape": "series",
       "stability": "internal",
-      "store": "prometheus",
+      "unit": "seconds",
       "definition": "order round trip latency, venue acknowledged to fill",
       "consumer": "the venue quality panel",
       "owner": "kevin",
       "status": "active",
       "aggregation": "rolling",
       "window": "5m",
-      "cardinality_bound": "venues(2) = 2"
+      "sources": [
+        {
+          "store": "prometheus",
+          "role": "primary",
+          "cardinality_bound": 2,
+          "cardinality_note": "venues(2) = 2",
+          "verdict": "declared",
+          "verdict_as_of": "2026-12-01T00:00:00Z"
+        }
+      ]
     },
     "mm_portfolio_nav_usd": {
-      "type": "gauge",
-      "labels": [
-        "venue"
-      ],
-      "series_observed": 2,
-      "producer": "internal/obs/metrics.go:30",
-      "emitted": "exists",
+      "shape": "series",
       "stability": "internal",
-      "store": "prometheus",
+      "unit": "major_currency_units",
       "definition": "gross net asset value of the book at the last tick",
       "consumer": "the portfolio dashboard",
       "owner": "kevin",
       "status": "active",
       "aggregation": "instant",
-      "cardinality_bound": "venues(2) = 2"
+      "sources": [
+        {
+          "store": "prometheus",
+          "role": "primary",
+          "cardinality_bound": 2,
+          "cardinality_note": "venues(2) = 2",
+          "verdict": "declared",
+          "verdict_as_of": "2026-12-01T00:00:00Z"
+        }
+      ]
     }
   }
 }

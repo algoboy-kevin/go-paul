@@ -2,6 +2,50 @@
 
 All notable changes to `paul`. Versions are `MAJOR.MINOR.PATCH`.
 
+## Unreleased (0.1.0) — the store model
+
+A row is now a **row half** (what the data point is) plus a multi-home **`sources[]` half** (where it physically
+lives, once per home). That is what lets one catalog answer both "what data do we have" and "where does it live",
+and it is the change `.paul/docs/supporting/DOC4-use-case-contracts.md` derived from seven unrelated domains
+rather than from a trading service.
+
+- `shape` ∈ `series` | `fact` | `snapshot` is **authored** and never derived from the store. `IsEvent()` and the
+  `store: parquet` ⇒ event inference are deleted: an event outside Parquet, and a metric inside Postgres, are now
+  expressible. `gen` never writes a shape.
+- `sources` is a non-empty list with **exactly one `primary`** and any number of `replicas`. Two primaries, no
+  primary, a source whose `shape` disagrees with the row's, or two sources naming the same home fail validation
+  naming the row and the source. Every source of a row shares the row's shape.
+- `store` is validated against `stores.allowed` in `.paul/rules.yaml` — an open list, not a Go enum, so a new store
+  is configuration. `locator` is required for every store except the one in `stores.name_is_locator`
+  (`prometheus`), and is the one dialect paul reads (`metrics: <family>`), which is how a row named after the
+  dashboard (`webhook_delivery_failures_total`) is matched to the family the store knows (`webhook_failures`).
+- `type`, `labels`, `series_observed` and `columns` moved onto the source. `columns` (`{name, type}`) belongs to a
+  `fact` or a `snapshot`; `promoted_columns` and a separate "snapshot columns" field are gone, because they were
+  the same idea written twice.
+- `unit` is the **canonical** unit on the row; `unit_scale` on a source states a physical difference (100 for a
+  replica in minor currency units under a major-unit row) and defaults to 1. A store that reports a different unit
+  with no scale declared fails the run, because the copy is otherwise off by that factor with a clean pass.
+- `cardinality_bound` is an **integer**, `cardinality_note` keeps the human expression, and `check` fails when a
+  source's `series_observed` exceeds its own bound. No expression evaluator.
+- `emitted` is replaced by a three-valued, **dated** `verdict` per source: `verified` (an adapter looked and found
+  it), `missing` (it looked and it was not there), `declared` (no adapter for that store ran). `gen` never writes
+  `declared`, so an unlooked-at store is never reported as dead; `verdict_as_of` and `evidence_run_id` date the
+  observation and name the artefact, and `gen` refuses to write a verdict it cannot date.
+- `sample_rate` (a number in `(0, 1]`, never a string), `retention` and `row_estimated` join the row half
+  alongside `stability`; the model refuses a `sample_rate` outside the range, an adopted row with no `shape` or no
+  `unit`, and a `verdict` with no date.
+- `gen` now reads `.paul/rules.yaml` (`--rules`) and takes `--verdict-as-of` so a run is reproducible; it prints one
+  line per store with how many data points are verified, missing and declared. `.paul/registry.stamp.json` gains
+  `registry_commit` next to `registry_sha256`, so a revision is one `git show` away.
+- Schema version is **2**: a reader of the old file cannot read the new one, so `Load` refuses a `schema_version: 1`
+  registry and `gen` refuses to overwrite it.
+- `testdata/contracts/` carries the seven DOC4 §1 contracts (market making, CRM SaaS, social feed, multiplayer game,
+  payments, IoT fleet, nightly batch) as real registries with the tree and exposition that produce them; `gen`
+  reproduces each byte for byte.
+- New dependency: `gopkg.in/yaml.v3` (MIT and Apache-2.0, v3.0.1), to read the rule set. The standard library has
+  no YAML parser, and a hand-rolled one would be a second, worse truth for a file the conformance checker also
+  reads.
+
 ## Unreleased (0.1.0) — the generalised row model
 
 The row model was written first for a trading service, and the first draft of it showed: `tier` 0/1/2 meant core /

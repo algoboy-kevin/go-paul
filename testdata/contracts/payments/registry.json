@@ -1,0 +1,99 @@
+{
+  "schema_version": 2,
+  "view": "complete",
+  "rows": {
+    "authorisations": {
+      "shape": "fact",
+      "stability": "public",
+      "unit": "minor_currency_units",
+      "definition": "one row per authorisation attempt, never sampled, never dropped",
+      "consumer": "audit",
+      "owner": "money",
+      "status": "active",
+      "retention": "7y",
+      "sample_rate": 1,
+      "sources": [
+        {
+          "store": "postgres",
+          "locator": "public.authorisations",
+          "role": "primary",
+          "columns": [
+            {
+              "name": "ts_ns",
+              "type": "int64"
+            },
+            {
+              "name": "amount_minor",
+              "type": "int64"
+            },
+            {
+              "name": "currency",
+              "type": "string"
+            },
+            {
+              "name": "outcome",
+              "type": "string"
+            }
+          ],
+          "verdict": "declared",
+          "verdict_as_of": "2026-11-30T09:00:00Z"
+        },
+        {
+          "store": "parquet",
+          "locator": "s3://lake/pay/authorisations/dt=*/",
+          "role": "replica",
+          "columns": [
+            {
+              "name": "ts_ns",
+              "type": "int64"
+            },
+            {
+              "name": "amount_minor",
+              "type": "int64"
+            },
+            {
+              "name": "currency",
+              "type": "string"
+            },
+            {
+              "name": "outcome",
+              "type": "string"
+            }
+          ],
+          "verdict": "declared",
+          "verdict_as_of": "2026-11-30T09:00:00Z"
+        }
+      ]
+    },
+    "settlement_amount": {
+      "producer": "money/metrics.go:8",
+      "producer_group": "money",
+      "shape": "series",
+      "stability": "public",
+      "unit": "minor_currency_units",
+      "definition": "settled amount in minor units, summed over the window",
+      "consumer": "merchant reporting",
+      "owner": "money",
+      "status": "active",
+      "aggregation": "rolling",
+      "window": "1h",
+      "sources": [
+        {
+          "store": "prometheus",
+          "locator": "metrics: settlement_amount",
+          "role": "primary",
+          "cardinality_bound": 180,
+          "cardinality_note": "currencies(180) = 180",
+          "type": "gauge",
+          "labels": [
+            "currency"
+          ],
+          "series_observed": 41,
+          "verdict": "verified",
+          "verdict_as_of": "2026-12-14T00:00:00Z",
+          "evidence_run_id": "sha256:a91a2ae7204b904ac0222891d34840d2ee2e182324487c73c7f6faaaa945dd6d"
+        }
+      ]
+    }
+  }
+}

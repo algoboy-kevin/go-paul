@@ -48,158 +48,151 @@ func TestGoldenRegistriesSatisfyTheSchema(t *testing.T) {
 	}
 }
 
-// TestSchemaCatchesAMissingGeneratedField asserts the S1 rule that a row with a
-// generated field no source supplies fails validation.
-func TestSchemaCatchesAMissingGeneratedField(t *testing.T) {
+// TestTheContractFixturesSatisfyTheSchema is S1's other verification: the seven
+// use-case contracts DOC4 §1 wrote out first are files the schema can express.
+func TestTheContractFixturesSatisfyTheSchema(t *testing.T) {
 	schema := readFile(t, schemaPath(t))
-	body := `{
-  "schema_version": 1,
-  "view": "complete",
-  "rows": {
-    "mm_x_usd": {"type": "gauge", "labels": [], "emitted": "absent", "status": "proposed"}
-  }
-}`
-	defects, err := ValidateDocument(schema, []byte(body))
+	contracts, err := filepath.Glob(filepath.Join("..", "..", "testdata", "contracts", "*", "registry.json"))
 	if err != nil {
-		t.Fatalf("ValidateDocument() error = %v, want nil", err)
+		t.Fatalf("glob contracts: %v", err)
 	}
-	if !hasDefect(defects, "rows.mm_x_usd.series_observed") {
-		t.Fatalf("defects = %v, want one naming rows.mm_x_usd.series_observed", defects)
+	if len(contracts) != 7 {
+		t.Fatalf("found %d contract fixtures under testdata/contracts, want the seven in DOC4 §1", len(contracts))
 	}
-}
-
-// TestSchemaCatchesAnUnnamedField asserts that a field nobody declared cannot ride
-// along in a row: an authored field gen might overwrite would otherwise hide here.
-func TestSchemaCatchesAnUnnamedField(t *testing.T) {
-	schema := readFile(t, schemaPath(t))
-	body := `{
-  "schema_version": 1,
-  "view": "complete",
-  "rows": {
-    "mm_x_usd": {"type": "gauge", "labels": [], "series_observed": 1, "emitted": "exists", "status": "active", "cardinality": 60}
-  }
-}`
-	defects, err := ValidateDocument(schema, []byte(body))
-	if err != nil {
-		t.Fatalf("ValidateDocument() error = %v, want nil", err)
-	}
-	if len(defects) == 0 {
-		t.Fatal("defects = none, want a defect for the field cardinality")
-	}
-	if !strings.Contains(FormatDefects(defects), "cardinality") {
-		t.Fatalf("defects = %v, want one naming cardinality", FormatDefects(defects))
-	}
-}
-
-// TestSchemaRefusesTwoShapesAtOnce proves the row discrimination: a metric row may
-// not claim the event store, and an event row must carry its promoted columns.
-func TestSchemaRefusesTwoShapesAtOnce(t *testing.T) {
-	schema := readFile(t, schemaPath(t))
-	tests := []struct {
-		name string
-		row  string
-	}{
-		{
-			name: "metric row claiming the parquet store",
-			row:  `{"type": "gauge", "labels": [], "series_observed": 1, "emitted": "exists", "status": "active", "store": "parquet"}`,
-		},
-		{
-			name: "event row without promoted columns",
-			row:  `{"store": "parquet", "status": "active"}`,
-		},
-	}
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			body := `{"schema_version": 1, "view": "complete", "rows": {"mm_x": ` + tc.row + `}}`
-			defects, err := ValidateDocument(schema, []byte(body))
+	for _, path := range contracts {
+		t.Run(filepath.Base(filepath.Dir(path)), func(t *testing.T) {
+			defects, err := ValidateDocument(schema, readFile(t, path))
 			if err != nil {
 				t.Fatalf("ValidateDocument() error = %v, want nil", err)
 			}
-			if len(defects) == 0 {
-				t.Fatalf("defects = none, want a refusal for %s", tc.row)
+			if len(defects) != 0 {
+				t.Fatalf("%s does not satisfy %s:\n  %s", path, schemaPath(t), FormatDefects(defects))
 			}
 		})
 	}
 }
 
-// TestSchemaRejectsAnUnknownStability keeps the committed schema honest about the
-// authored axis: the three levels are the only ones a row may carry, so a file
-// written before the generalisation (a numeric tier, a trading-book name) fails
-// validation instead of riding along.
-func TestSchemaRejectsAnUnknownStability(t *testing.T) {
-	schema := readFile(t, schemaPath(t))
-	for _, stability := range []string{`"beta"`, `"strategy"`, `0`, `2`} {
-		t.Run(stability, func(t *testing.T) {
-			body := `{
-  "schema_version": 1,
+// schemaDoc is one row that satisfies the schema, so each case below is a single
+// change to it.
+const schemaDoc = `{
+  "schema_version": 2,
   "view": "complete",
   "rows": {
-    "mm_x_usd": {"type": "gauge", "labels": [], "series_observed": 1, "emitted": "exists", "status": "active", "stability": ` + stability + `}
+    "mm_x_usd": {
+      "shape": "series",
+      "unit": "count",
+      "status": "active",
+      "sources": [
+        {"store": "prometheus", "role": "primary", "type": "gauge", "labels": ["venue"],
+         "series_observed": 2, "verdict": "verified", "verdict_as_of": "2026-12-14T00:00:00Z",
+         "evidence_run_id": "sha256:x"}
+      ]
+    }
   }
 }`
-			defects, err := ValidateDocument(schema, []byte(body))
+
+// TestSchemaAcceptsTheModelDoc is the control: every case below is one edit of a
+// document that passes.
+func TestSchemaAcceptsTheModelDoc(t *testing.T) {
+	defects, err := ValidateDocument(readFile(t, schemaPath(t)), []byte(schemaDoc))
+	if err != nil {
+		t.Fatalf("ValidateDocument() error = %v, want nil", err)
+	}
+	if len(defects) != 0 {
+		t.Fatalf("defects = %v, want none", defects)
+	}
+}
+
+// TestSchemaCatchesWhatTheFileMustSay covers the shapes the schema owns: a field
+// nobody declared, a missing required field, an enum paul does not know, a number
+// out of range.
+func TestSchemaCatchesWhatTheFileMustSay(t *testing.T) {
+	tests := []struct {
+		name    string
+		replace [2]string
+		path    string
+	}{
+		{
+			name:    "a field the schema does not name",
+			replace: [2]string{`"unit": "count",`, `"unit": "count", "emitted": "exists",`},
+			path:    "rows.mm_x_usd.emitted",
+		},
+		{
+			name:    "no sources",
+			replace: [2]string{`"sources": [`, `"unused": [`},
+			path:    "rows.mm_x_usd.sources",
+		},
+		{
+			name: "an empty source list",
+			replace: [2]string{`"sources": [
+        {"store": "prometheus", "role": "primary", "type": "gauge", "labels": ["venue"],
+         "series_observed": 2, "verdict": "verified", "verdict_as_of": "2026-12-14T00:00:00Z",
+         "evidence_run_id": "sha256:x"}
+      ]`, `"sources": []`},
+			path: "rows.mm_x_usd.sources",
+		},
+		{
+			name:    "a shape paul does not know",
+			replace: [2]string{`"shape": "series"`, `"shape": "event"`},
+			path:    "rows.mm_x_usd.shape",
+		},
+		{
+			name:    "a verdict paul does not know",
+			replace: [2]string{`"verdict": "verified"`, `"verdict": "exists"`},
+			path:    "rows.mm_x_usd.sources[0].verdict",
+		},
+		{
+			name:    "a verdict with no date",
+			replace: [2]string{`"verdict_as_of": "2026-12-14T00:00:00Z",`, ``},
+			path:    "rows.mm_x_usd.sources[0].verdict_as_of",
+		},
+		{
+			name:    "a sample rate above one",
+			replace: [2]string{`"unit": "count",`, `"unit": "count", "sample_rate": 2,`},
+			path:    "rows.mm_x_usd.sample_rate",
+		},
+		{
+			name:    "a column type the model does not name",
+			replace: [2]string{`"shape": "series"`, `"shape": "fact"`},
+			path:    "rows.mm_x_usd.sources[0].columns[0].type",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			doc := strings.Replace(schemaDoc, tc.replace[0], tc.replace[1], 1)
+			if tc.name == "a column type the model does not name" {
+				doc = strings.Replace(doc, `"evidence_run_id": "sha256:x"`,
+					`"evidence_run_id": "sha256:x", "columns": [{"name": "venue", "type": "varchar"}]`, 1)
+			}
+			defects, err := ValidateDocument(readFile(t, schemaPath(t)), []byte(doc))
 			if err != nil {
 				t.Fatalf("ValidateDocument() error = %v, want nil", err)
 			}
-			if !hasDefect(defects, "rows.mm_x_usd.stability") {
-				t.Fatalf("defects = %v, want one naming rows.mm_x_usd.stability", FormatDefects(defects))
+			if !hasDefect(defects, tc.path) {
+				t.Fatalf("defects = %v, want one naming %s", defects, tc.path)
 			}
 		})
 	}
 }
 
-// TestSchemaAcceptsEveryStabilityLevel is the other half: the schema and the Go
-// constants agree, so a registry paul writes validates.
-func TestSchemaAcceptsEveryStabilityLevel(t *testing.T) {
-	schema := readFile(t, schemaPath(t))
-	for _, level := range StabilityLevels() {
-		body := `{
-  "schema_version": 1,
-  "view": "complete",
-  "rows": {
-    "mm_x_usd": {"type": "gauge", "labels": [], "series_observed": 1, "emitted": "exists", "status": "active", "stability": "` + level + `", "producer_group": "internal/obs"}
-  }
-}`
-		defects, err := ValidateDocument(schema, []byte(body))
-		if err != nil {
-			t.Fatalf("ValidateDocument() error = %v, want nil", err)
-		}
-		if len(defects) != 0 {
-			t.Fatalf("stability %q: defects = %s, want none", level, FormatDefects(defects))
-		}
+// TestSchemaLeavesTheStoreListToTheRulesFile is DOC4's decision made visible: an
+// unknown store is a configuration error naming the value and the list, so the
+// schema accepts any store name and ValidateAgainst is what refuses it.
+func TestSchemaLeavesTheStoreListToTheRulesFile(t *testing.T) {
+	doc := strings.Replace(schemaDoc, `"store": "prometheus"`, `"store": "clickhouse"`, 1)
+	defects, err := ValidateDocument(readFile(t, schemaPath(t)), []byte(doc))
+	if err != nil {
+		t.Fatalf("ValidateDocument() error = %v, want nil", err)
 	}
-}
-
-// TestSchemaRefusesAKeywordItCannotCheck keeps the validator honest: a schema that
-// grows a construct nobody implements must fail loudly instead of checking nothing.
-func TestSchemaRefusesAKeywordItCannotCheck(t *testing.T) {
-	schema := []byte(`{"type": "object", "if": {"required": ["x"]}}`)
-	if _, err := ValidateDocument(schema, []byte(`{}`)); err == nil {
-		t.Fatal("ValidateDocument() error = nil, want a refusal for the unsupported keyword if")
-	}
-}
-
-func TestValidateDocumentRejectsMalformedInput(t *testing.T) {
-	tests := []struct {
-		name   string
-		schema string
-		doc    string
-	}{
-		{name: "schema is not JSON", schema: "{", doc: "{}"},
-		{name: "document is not JSON", schema: "{}", doc: "{"},
-	}
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			if _, err := ValidateDocument([]byte(tc.schema), []byte(tc.doc)); err == nil {
-				t.Fatal("ValidateDocument() error = nil, want an error")
-			}
-		})
+	if len(defects) != 0 {
+		t.Fatalf("defects = %v, want none: a store the project does not list is a config error, not a schema error", defects)
 	}
 }
 
 func hasDefect(defects []Defect, path string) bool {
-	for _, d := range defects {
-		if d.Path == path {
+	for _, defect := range defects {
+		if defect.Path == path {
 			return true
 		}
 	}

@@ -4,17 +4,21 @@ import (
 	"errors"
 	"fmt"
 	"sort"
+	"time"
 )
 
-// Descriptor is what a source or an exposition declares about one metric family:
-// everything in the generated half except emission, which only an exposition may
-// grant (R4).
+// Descriptor is what source code declares about one data point: the family it
+// names, its type, the unit the declaration states and the provenance of the
+// declaration. It grants no existence — only evidence does (R4).
 //
 // Producer is provenance — "file:line" — and is empty for an extractor that is
-// language-blind, because a scraper cannot know which file declared a series.
-// ProducerGroup names the component that declares the family — a module, a
-// package, a component — and is empty for the same reason.
+// language-blind. ProducerGroup names the component that declares the family — a
+// module, a package, a component — and is empty for the same reason.
 type Descriptor struct {
+	// Store is the store the declaration writes to. A Prometheus client's
+	// declaration belongs to prometheus; an extractor that reads SQL or an event
+	// schema would name its own store.
+	Store         string
 	Name          string
 	Type          string
 	Unit          string
@@ -23,15 +27,22 @@ type Descriptor struct {
 	ProducerGroup string
 }
 
-// Observation is one family's presence in an exposition: how many series it had
-// at scrape time, and what the exposition said about its shape for a family the
-// source did not declare.
+// Observation is what one store's evidence says about one data point: how many
+// series it had, the type and label set the store knows, and the shape that
+// store's evidence implies. A run reports what it saw, and nothing else.
+//
+// Shape is what makes the "every source shares the row's shape" rule checkable: a
+// Prometheus exposition implies a series, a table catalogue implies a fact or a
+// snapshot, and a row whose authored shape disagrees with the evidence is a
+// mistake one of them has to fix.
 //
 // ProducerGroup exists here so an extractor that can name the component has
 // somewhere to put it; an exposition cannot, so scrape leaves it empty and the
 // merge leaves the row's group empty rather than inventing one.
 type Observation struct {
+	Store         string
 	Family        string
+	Shape         Shape
 	Type          string
 	Unit          string
 	Labels        []string
@@ -39,136 +50,323 @@ type Observation struct {
 	ProducerGroup string
 }
 
-// Input is one gen run: where the view came from and what it saw.
+// Evidence is one adapter's read of one store in this run: which store looked,
+// and which artefact it read.
+//
+// RunID identifies the bytes, not the clock — a digest of the exposition, say —
+// so two runs over the same evidence produce the same registry and a tape can
+// re-check the verdict years later (R4.6).
+type Evidence struct {
+	Store string
+	RunID string
+}
+
+// Input is one gen run: where the view came from, when it was taken, and what it
+// saw.
 type Input struct {
-	View         View
+	View View
+
+	// AsOf is the moment the evidence was read. Every verdict this run writes
+	// carries it, because a verdict is an observation at a moment (R4.6).
+	AsOf time.Time
+
 	Descriptors  []Descriptor
 	Observations []Observation
+
+	// Evidence is the adapters that ran, whether or not they found anything. A
+	// store in this list was looked at; a store absent from it stays declared,
+	// never missing, because silence from an adapter nobody ran is not evidence.
+	Evidence []Evidence
+}
+
+// runFacts is what one run has to say about one row: the declarations and the
+// evidence routed to it.
+type runFacts struct {
+	descriptors  []Descriptor
+	observations []Observation
 }
 
 // Merge returns the registry this run writes.
 //
 // The rules live here, in one place, because they are the contract:
 //
-//   - generated fields (type, unit, labels, series_observed, producer,
-//     producer_group) are rewritten from this run's descriptors and observations;
+//   - a row may be named after the dashboard rather than the family, so
+//     declarations and evidence are routed to a row through the source that
+//     claims that family in that store (its locator, or its row name where the
+//     store is its own locator);
+//   - generated row fields (producer, producer_group) come from this run's
+//     declarations; generated source fields (type, labels, series_observed,
+//     verdict, verdict_as_of, evidence_run_id) come from this run's evidence;
 //   - authored fields are copied from the previous row untouched. The only
-//     authored field gen ever writes is status = proposed, on a row that has no
-//     status at all;
-//   - emitted is granted by the exposition alone. A row the exposition does not
-//     show is absent in a complete view; in a partial view it keeps the last
-//     verdict this registry recorded, because an exposition-only extractor could
-//     not have seen an unobserved vector in the first place (R5.4);
-//   - an event row (store parquet, or promoted columns) is preserved whole: the
-//     Prometheus exposition cannot speak about an event.
+//     authored fields gen ever writes are status = proposed on a row that has no
+//     status at all, and the store and role of a source it has to create for a
+//     home nobody authored;
+//   - shape is never written: it is authored, and evidence that disagrees with it
+//     is an error rather than a silent reclassification;
+//   - verdict is verified or missing from evidence, and declared only when a
+//     human wrote it. gen never produces declared for a store it looked at;
+//   - a verdict is dated, and a run that cannot date one refuses to write it.
 func Merge(prev Registry, in Input) (Registry, error) {
 	if in.View != ViewComplete && in.View != ViewPartial {
-		return Registry{}, fmt.Errorf("registry: unknown view %q: a run is either complete (source plus exposition) or partial (exposition only)", in.View)
+		return Registry{}, fmt.Errorf("registry: unknown view %q: a run is either complete (source plus evidence) or partial (evidence only)", in.View)
 	}
 
-	descriptors := make(map[string]Descriptor, len(in.Descriptors))
+	declared := make(map[string]Descriptor, len(in.Descriptors))
 	for _, d := range in.Descriptors {
 		if d.Name == "" {
 			return Registry{}, errors.New("registry: a descriptor has no name: an extractor must resolve every metric name before the merge")
 		}
-		if first, ok := descriptors[d.Name]; ok && first.Type != d.Type {
+		if d.Store == "" {
+			return Registry{}, fmt.Errorf("registry: the descriptor for %s has no store: an extractor must say which store its declaration writes to", d.Name)
+		}
+		key := familyKey(d.Store, d.Name)
+		if first, ok := declared[key]; ok && first.Type != d.Type {
 			return Registry{}, fmt.Errorf("registry: %s is declared twice with different types (%q and %q): one family has one type", d.Name, first.Type, d.Type)
 		}
-		descriptors[d.Name] = d
+		declared[key] = d
 	}
 
-	observations := make(map[string]Observation, len(in.Observations))
+	observed := make(map[string]Observation, len(in.Observations))
 	for _, o := range in.Observations {
 		if o.Family == "" {
 			return Registry{}, errors.New("registry: an observation has no family name")
 		}
-		observations[o.Family] = o
+		if o.Store == "" {
+			return Registry{}, fmt.Errorf("registry: the observation of %s has no store: an evidence adapter must say which store it read", o.Family)
+		}
+		observed[familyKey(o.Store, o.Family)] = o
 	}
 
 	if in.View == ViewPartial {
-		for name := range descriptors {
-			if _, seen := observations[name]; !seen {
-				return Registry{}, fmt.Errorf("registry: partial view: %s is declared but not observed, which an exposition-only extractor cannot produce", name)
+		for key, d := range declared {
+			if _, seen := observed[key]; !seen {
+				return Registry{}, fmt.Errorf("registry: partial view: %s is declared but not observed, which an evidence-only extractor cannot produce", d.Name)
 			}
 		}
 	}
 
-	out := Registry{SchemaVersion: SchemaVersion, View: in.View, Rows: make(map[string]Row, len(prev.Rows)+len(descriptors))}
+	evidence := make(map[string]Evidence, len(in.Evidence))
+	for _, e := range in.Evidence {
+		if e.Store == "" {
+			return Registry{}, errors.New("registry: an evidence entry has no store")
+		}
+		evidence[e.Store] = e
+	}
+
+	// A source claims a family in its store: the locator, or the row name where
+	// the store's name is already the locator. Two rows claiming one home is a
+	// registry error, not something to resolve by guessing.
+	claimed := map[string]string{}
+	for _, name := range prev.Names() {
+		for _, source := range prev.Rows[name].Sources {
+			family := source.Family(name)
+			if source.Store == "" || family == "" {
+				continue
+			}
+			key := familyKey(source.Store, family)
+			if other, ok := claimed[key]; ok && other != name {
+				return Registry{}, fmt.Errorf("registry: %s and %s both claim %s %q: one home holds one data point", other, name, source.Store, family)
+			}
+			claimed[key] = name
+		}
+	}
+	route := func(store, family string) string {
+		if name, ok := claimed[familyKey(store, family)]; ok {
+			return name
+		}
+		return family
+	}
+
+	facts := map[string]*runFacts{}
+	rowFor := func(store, family string) *runFacts {
+		name := route(store, family)
+		if facts[name] == nil {
+			facts[name] = &runFacts{}
+		}
+		return facts[name]
+	}
+	for _, d := range in.Descriptors {
+		f := rowFor(d.Store, d.Name)
+		f.descriptors = append(f.descriptors, d)
+	}
+	for _, o := range in.Observations {
+		f := rowFor(o.Store, o.Family)
+		f.observations = append(f.observations, o)
+	}
+
+	out := Registry{SchemaVersion: SchemaVersion, View: in.View, Rows: make(map[string]Row, len(prev.Rows)+len(facts))}
 	for name, row := range prev.Rows {
 		out.Rows[name] = row
 	}
 
-	names := make([]string, 0, len(out.Rows)+len(descriptors)+len(observations))
+	names := make([]string, 0, len(out.Rows)+len(facts))
 	seen := make(map[string]bool, cap(names))
-	add := func(name string) {
-		if seen[name] {
-			return
-		}
+	for _, name := range prev.Names() {
 		seen[name] = true
 		names = append(names, name)
 	}
-	for name := range out.Rows {
-		add(name)
-	}
-	for name := range descriptors {
-		add(name)
-	}
-	for name := range observations {
-		add(name)
+	for name := range facts {
+		if !seen[name] {
+			seen[name] = true
+			names = append(names, name)
+		}
 	}
 	sort.Strings(names)
 
 	for _, name := range names {
 		row := out.Rows[name]
-		descriptor, declared := descriptors[name]
-		observation, observed := observations[name]
-
-		if row.IsEvent() {
-			if declared || observed {
-				return Registry{}, fmt.Errorf("registry: %s is an event row (store parquet) and also a metric family: one name is either a series or an event", name)
-			}
-			out.Rows[name] = row
-			continue
+		f := runFacts{}
+		if facts[name] != nil {
+			f = *facts[name]
 		}
-
-		switch {
-		case declared:
-			row.Type = descriptor.Type
-			row.Unit = descriptor.Unit
-			row.Labels = canonicalLabels(descriptor.Labels)
-			row.Producer = descriptor.Producer
-			row.ProducerGroup = descriptor.ProducerGroup
-		case observed:
-			// The source says nothing about this family — either the run is
-			// exposition-only, or the family is emitted by something paul cannot
-			// read. The exposition is then the only witness of its shape, and
-			// there is no provenance to record.
-			row.Type = observation.Type
-			row.Unit = observation.Unit
-			row.Labels = canonicalLabels(observation.Labels)
-			row.Producer = ""
-			row.ProducerGroup = observation.ProducerGroup
+		// Every row goes through the rule, not only the ones this run has
+		// declarations for: a row whose source is in a store the evidence covers and
+		// that the evidence no longer shows is the dead row, and its verdict has to
+		// change with the observation.
+		merged, err := mergeRow(name, row, f, in, evidence)
+		if err != nil {
+			return Registry{}, err
 		}
-
-		switch {
-		case observed:
-			row.SeriesObserved = observation.Series
-			row.Emitted = EmittedExists
-		case in.View == ViewComplete:
-			// Declared but not emitted, or a dead row: the exposition could have
-			// seen it and did not.
-			row.SeriesObserved = 0
-			row.Emitted = EmittedAbsent
-		}
-
+		row = merged
 		if row.Status == "" {
 			row.Status = StatusProposed
 		}
 		out.Rows[name] = row
 	}
-
 	return out, nil
 }
+
+// mergeRow applies one run's declarations and evidence to one row.
+func mergeRow(name string, row Row, facts runFacts, in Input, evidence map[string]Evidence) (Row, error) {
+	// verdictStamp is the moment a verdict this run writes was observed, and it
+	// refuses to be zero: an undated verdict is the defect R4.6 names.
+	verdictStamp := func(store string, i int) (string, string, error) {
+		ev, looked := evidence[store]
+		if !looked {
+			return "", "", fmt.Errorf("registry: %s sources[%d]: this run has no %s evidence, yet it would write a verdict about that store: declare the store's adapter or leave the source alone", name, i, store)
+		}
+		if ev.RunID == "" {
+			return "", "", fmt.Errorf("registry: %s sources[%d]: the %s evidence named no artefact, so the verdict could never be re-checked (R4.6): pass the evidence run identity", name, i, store)
+		}
+		if in.AsOf.IsZero() {
+			return "", "", fmt.Errorf("registry: %s sources[%d]: a verdict must be dated, and the run has no as-of time: pass the moment the %s evidence was read", name, i, store)
+		}
+		return in.AsOf.UTC().Format(time.RFC3339), ev.RunID, nil
+	}
+
+	for _, d := range facts.descriptors {
+		row.Producer = d.Producer
+		row.ProducerGroup = d.ProducerGroup
+	}
+	if len(facts.descriptors) == 0 && len(facts.observations) > 0 {
+		// The evidence shows a family this run's source does not declare: there is
+		// no provenance to record, and keeping yesterday's would name a file that
+		// no longer declares it.
+		row.Producer = ""
+		row.ProducerGroup = ""
+	}
+
+	descriptorUnits := map[string]string{}
+	for _, d := range facts.descriptors {
+		descriptorUnits[d.Store] = d.Unit
+	}
+
+	// A declaration names a home: a family the source declares for the prometheus
+	// store has a prometheus source even when this run's evidence did not show it.
+	// The verdict for that home is decided below, from what the evidence said.
+	for _, d := range facts.descriptors {
+		if row.SourceIndex(d.Store) >= 0 {
+			continue
+		}
+		if _, looked := evidence[d.Store]; !looked {
+			return Row{}, fmt.Errorf("registry: %s: %s is declared in source for the %s store, and this run has no %s evidence: paul will not write a verdict it did not observe — run that store's adapter, or author the row's sources by hand",
+				name, d.Name, d.Store, d.Store)
+		}
+		role := RolePrimary
+		if _, primaries := row.Primary(); primaries > 0 {
+			role = RoleReplica
+		}
+		row.Sources = append(row.Sources, Source{Store: d.Store, Role: role})
+	}
+
+	seenStore := map[string]bool{}
+	for _, o := range facts.observations {
+		if row.Shape != "" && o.Shape != "" && o.Shape != row.Shape {
+			return Row{}, fmt.Errorf("registry: %s: the %s evidence for %q shows a %s, but the row's shape is %s: every source of a row shares the row's shape, and a stream and a snapshot of the same fact are two data points",
+				name, o.Store, o.Family, o.Shape, row.Shape)
+		}
+		idx := row.SourceIndex(o.Store)
+		if idx < 0 {
+			// Evidence for a home nobody authored. gen may create the source, but
+			// it may not decide the role beyond the one default that keeps the row
+			// valid: primary when the row has no primary yet, replica otherwise.
+			role := RolePrimary
+			if _, primaries := row.Primary(); primaries > 0 {
+				role = RoleReplica
+			}
+			row.Sources = append(row.Sources, Source{Store: o.Store, Role: role})
+			idx = len(row.Sources) - 1
+		}
+		stamp, run, err := verdictStamp(o.Store, idx)
+		if err != nil {
+			return Row{}, err
+		}
+		source := &row.Sources[idx]
+		source.Type = o.Type
+		source.Labels = canonicalLabels(o.Labels)
+		series := o.Series
+		source.SeriesObserved = &series
+		source.Verdict = VerdictVerified
+		source.VerdictAsOf = stamp
+		source.EvidenceRunID = run
+		seenStore[o.Store] = true
+
+		if err := checkUnitScale(name, row, idx, *source, o, descriptorUnits[o.Store]); err != nil {
+			return Row{}, err
+		}
+	}
+
+	if in.View == ViewComplete {
+		for i := range row.Sources {
+			store := row.Sources[i].Store
+			if _, looked := evidence[store]; !looked || seenStore[store] {
+				continue
+			}
+			stamp, run, err := verdictStamp(store, i)
+			if err != nil {
+				return Row{}, err
+			}
+			row.Sources[i].Verdict = VerdictMissing
+			row.Sources[i].VerdictAsOf = stamp
+			row.Sources[i].EvidenceRunID = run
+			zero := 0
+			row.Sources[i].SeriesObserved = &zero
+		}
+	}
+	return row, nil
+}
+
+// checkUnitScale enforces the one rule that keeps two homes comparable: the row's
+// canonical unit is the meaning, and a home that physically stores a different
+// scale states the multiplier. Without it a replica in minor currency units under
+// a major-unit row is off by 100 with a clean pass (R9.4).
+func checkUnitScale(name string, row Row, i int, source Source, o Observation, declaredUnit string) error {
+	physical := o.Unit
+	if physical == "" {
+		physical = declaredUnit
+	}
+	if physical == "" || row.Unit == "" || physical == row.Unit {
+		return nil
+	}
+	if source.UnitScale != nil {
+		return nil
+	}
+	return fmt.Errorf("registry: %s sources[%d] (%s): the store reports unit %q while the row's canonical unit is %q, and the source declares no unit_scale: state the multiplier (100 when the copy is in minor units), or correct the row's unit — otherwise every reader of that copy is off by that factor",
+		name, i, o.Store, physical, row.Unit)
+}
+
+// familyKey identifies one data point inside one store.
+func familyKey(store, family string) string { return store + "\x00" + family }
 
 // canonicalLabels returns the label set in one order, because a label set has no
 // order and two extractors that disagree about it would produce two registries
