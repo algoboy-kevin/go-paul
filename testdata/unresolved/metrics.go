@@ -26,3 +26,10 @@ var (
 		Help:      "Quotes by symbol and side.",
 	}, labels)
 )
+
+// init appends to labels after they are declared, so the literal above is not the
+// list the process registers: the label list stays a refusal even now that paul
+// follows a variable holding a literal.
+func init() {
+	labels = append(labels, "kind")
+}

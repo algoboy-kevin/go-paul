@@ -397,10 +397,14 @@ type scanner struct {
 	// state passed down the scan, never package state.
 	ranges []rangeScope
 	scope  map[string]binding
+	// funcs are this file's function bodies, so a label-list variable is read
+	// inside the one function that holds its literal.
+	funcs []funcScope
 }
 
 func (s *scanner) walk(declared *map[string]declaration) {
 	s.ranges = s.rangeScopes()
+	s.funcs = s.funcScopes()
 	ast.Inspect(s.file, func(node ast.Node) bool {
 		call, ok := node.(*ast.CallExpr)
 		if !ok {
@@ -613,15 +617,20 @@ func qualify(name, namespace, subsystem string) string {
 	return full
 }
 
-// labelList reads a []string{...} label list, or nil for no labels.
+// labelList reads a []string{...} label list, nil for no labels, or a variable
+// holding one of those.
 func (s *scanner) labelList(expr ast.Expr) ([]string, bool) {
 	switch v := expr.(type) {
 	case *ast.Ident:
 		if v.Name == "nil" {
 			return nil, true
 		}
-		s.addUnresolved(expr, "the label list is a variable, so its labels cannot be read")
-		return nil, false
+		labels, ok := s.labelVariable(v)
+		if !ok {
+			s.addUnresolved(expr, "the label list is a variable, so its labels cannot be read")
+			return nil, false
+		}
+		return s.labelled(expr, labels)
 	case *ast.CompositeLit:
 		labels := make([]string, 0, len(v.Elts))
 		for _, element := range v.Elts {
@@ -632,11 +641,259 @@ func (s *scanner) labelList(expr ast.Expr) ([]string, bool) {
 			}
 			labels = append(labels, label)
 		}
-		return labels, true
+		return s.labelled(expr, labels)
+	case *ast.ParenExpr:
+		return s.labelList(v.X)
 	default:
 		s.addUnresolved(expr, "the label list is an expression paul cannot read")
 		return nil, false
 	}
+}
+
+// labelled refuses a list that names the same label twice. Prometheus rejects a
+// descriptor whose variable labels repeat at registration, so a resolved list
+// that repeats one describes a family no scrape can ever show; the error names
+// the label rather than the expression, because the fix is the list's content.
+func (s *scanner) labelled(expr ast.Expr, labels []string) ([]string, bool) {
+	seen := make(map[string]bool, len(labels))
+	for _, label := range labels {
+		if seen[label] {
+			s.addUnresolved(expr, fmt.Sprintf("the label list names the label %q twice, so Prometheus cannot register the descriptor", label))
+			return nil, false
+		}
+		seen[label] = true
+	}
+	return labels, true
+}
+
+// labelVariable resolves a label-list identifier to the literal slice it holds.
+//
+// Two places hold one: a variable of the same function whose single write is a
+// literal composite before the use, and a package-level var whose declaration is
+// that literal and that nothing in the package assigns to, appends to, or takes
+// as a parameter. Everything else — a slice built by a call, appended to after
+// the literal, passed in as a parameter, assigned from another package, or
+// reassigned — is not the list the process registers, so it refuses rather than
+// guessing.
+func (s *scanner) labelVariable(id *ast.Ident) ([]string, bool) {
+	// A loop variable shadows a package table of the same name: what it holds is
+	// that loop's element, not the table.
+	if _, bound := s.scope[id.Name]; bound {
+		return nil, false
+	}
+	if labels, defined, ok := s.localLabels(id.Name, id.Pos()); defined {
+		return labels, ok
+	}
+	if s.vars == nil || s.vars.unreadable[id.Name] {
+		return nil, false
+	}
+	labels, ok := s.vars.slices[id.Name]
+	return labels, ok
+}
+
+// localLabels resolves a label-list variable declared in the function that uses
+// it. defined is false when that function does not declare the name, so the
+// caller can fall back to the package-level table; a function that does declare
+// it is the authority, and an unreadable local refuses rather than falling back
+// to a var the local shadows.
+//
+// Only a declaration in the function's own body block counts. A declaration in a
+// nested block may mean a different variable there, and paul does not follow a
+// scope it did not read — so that case refuses like any other unreadable list.
+func (s *scanner) localLabels(name string, use token.Pos) (labels []string, defined, ok bool) {
+	scope := s.enclosingFunc(use)
+	if scope == nil {
+		return nil, false, false
+	}
+	if scope.params[name] {
+		// Inside the function the parameter is what the declaration receives,
+		// whatever a package var of the same name holds.
+		return nil, true, false
+	}
+	definition, initialiser := bodyDefinition(scope.body, name)
+	if definition == nil || definition.Pos() > use {
+		// Declared after the use, if at all: at the use the name is whatever
+		// the package declares. A shadowing declaration paul did not read is
+		// already a refusal at the package level: an assignment makes the
+		// package var unreadable, and a parameter is caught above.
+		return nil, false, false
+	}
+	if writtenAfterOrAround(scope.body, definition, name) {
+		// One literal write and another write somewhere in the function: the
+		// literal is not the list every run of the function registers.
+		return nil, true, false
+	}
+	lit, isLit := initialiser.(*ast.CompositeLit)
+	if !isLit {
+		return nil, true, false
+	}
+	values, indexed, read := compositeStrings(lit, s.consts)
+	if !read || !indexed {
+		return nil, true, false
+	}
+	return values, true, true
+}
+
+// funcScope is one function body of the file and the parameters it declares.
+type funcScope struct {
+	start, end token.Pos
+	params     map[string]bool
+	body       *ast.BlockStmt
+}
+
+// funcScopes collects the function bodies of the file in source order, so the
+// innermost one around a use can be found without a second walk of the tree.
+func (s *scanner) funcScopes() []funcScope {
+	var out []funcScope
+	ast.Inspect(s.file, func(node ast.Node) bool {
+		switch v := node.(type) {
+		case *ast.FuncDecl:
+			if v.Body != nil {
+				out = append(out, funcScope{start: v.Body.Pos(), end: v.Body.End(), params: paramNames(v.Type.Params), body: v.Body})
+			}
+		case *ast.FuncLit:
+			out = append(out, funcScope{start: v.Body.Pos(), end: v.Body.End(), params: paramNames(v.Type.Params), body: v.Body})
+		}
+		return true
+	})
+	sort.Slice(out, func(i, j int) bool { return out[i].start < out[j].start })
+	return out
+}
+
+// enclosingFunc returns the innermost function body that holds pos, or nil at
+// package level.
+func (s *scanner) enclosingFunc(pos token.Pos) *funcScope {
+	var best *funcScope
+	for i := range s.funcs {
+		scope := &s.funcs[i]
+		if pos < scope.start || pos >= scope.end {
+			continue
+		}
+		if best == nil || scope.start > best.start {
+			best = scope
+		}
+	}
+	return best
+}
+
+// paramNames lists the parameters a function signature declares.
+func paramNames(fields *ast.FieldList) map[string]bool {
+	if fields == nil {
+		return nil
+	}
+	out := map[string]bool{}
+	for _, field := range fields.List {
+		for _, name := range field.Names {
+			out[name.Name] = true
+		}
+	}
+	return out
+}
+
+// bodyDefinition finds the one statement of a function's own body block that
+// declares name with a value: `name := expr` or `var name = expr`.
+func bodyDefinition(body *ast.BlockStmt, name string) (ast.Node, ast.Expr) {
+	for _, stmt := range body.List {
+		switch v := stmt.(type) {
+		case *ast.AssignStmt:
+			if v.Tok != token.DEFINE || len(v.Lhs) != len(v.Rhs) {
+				continue
+			}
+			for i, lhs := range v.Lhs {
+				if id, ok := lhs.(*ast.Ident); ok && id.Name == name {
+					return v, v.Rhs[i]
+				}
+			}
+		case *ast.DeclStmt:
+			gen, ok := v.Decl.(*ast.GenDecl)
+			if !ok || gen.Tok != token.VAR {
+				continue
+			}
+			for _, spec := range gen.Specs {
+				value, ok := spec.(*ast.ValueSpec)
+				if !ok || len(value.Values) != len(value.Names) {
+					continue
+				}
+				for i, declared := range value.Names {
+					if declared.Name == name {
+						return value, value.Values[i]
+					}
+				}
+			}
+		}
+	}
+	return nil, nil
+}
+
+// writtenAfterOrAround reports whether a function writes name anywhere other
+// than the declaration bodyDefinition found: an assignment, a redeclaration in a
+// nested block, an append, a range assignment, or taking its address. Any one of
+// them means today's literal is not what the function registers.
+func writtenAfterOrAround(body *ast.BlockStmt, definition ast.Node, name string) bool {
+	written := false
+	ast.Inspect(body, func(node ast.Node) bool {
+		if node == nil || node == definition {
+			return true
+		}
+		switch v := node.(type) {
+		case *ast.AssignStmt:
+			for _, lhs := range v.Lhs {
+				if id, ok := lhs.(*ast.Ident); ok && id.Name == name {
+					written = true
+				}
+			}
+		case *ast.DeclStmt:
+			gen, ok := v.Decl.(*ast.GenDecl)
+			if !ok || gen.Tok != token.VAR {
+				return true
+			}
+			for _, spec := range gen.Specs {
+				if spec == definition {
+					// The declaration being read is not a second write.
+					continue
+				}
+				value, ok := spec.(*ast.ValueSpec)
+				if !ok {
+					continue
+				}
+				for _, declared := range value.Names {
+					if declared.Name == name {
+						written = true
+					}
+				}
+			}
+		case *ast.RangeStmt:
+			if v.Tok != token.ASSIGN {
+				return true
+			}
+			for _, expr := range []ast.Expr{v.Key, v.Value} {
+				if id, ok := expr.(*ast.Ident); ok && id.Name == name {
+					written = true
+				}
+			}
+		case *ast.IncDecStmt:
+			if id, ok := v.X.(*ast.Ident); ok && id.Name == name {
+				written = true
+			}
+		case *ast.UnaryExpr:
+			if v.Op == token.AND {
+				if id, ok := v.X.(*ast.Ident); ok && id.Name == name {
+					written = true
+				}
+			}
+		case *ast.CallExpr:
+			if id, ok := v.Fun.(*ast.Ident); !ok || id.Name != "append" {
+				return true
+			}
+			for _, arg := range v.Args {
+				if a, ok := arg.(*ast.Ident); ok && a.Name == name {
+					written = true
+				}
+			}
+		}
+		return true
+	})
+	return written
 }
 
 // staticString resolves an expression to a string when that needs no type

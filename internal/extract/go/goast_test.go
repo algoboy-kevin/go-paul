@@ -599,3 +599,178 @@ func namesOf(descriptors map[string]registry.Descriptor) []string {
 	}
 	return names
 }
+
+// labelDescriptors extracts one label-list fixture and returns its rows by name.
+// A family is one row, so a fixture where one name arrived twice fails here rather
+// than being averaged away by the map.
+func labelDescriptors(t *testing.T, fixture string) map[string]registry.Descriptor {
+	t.Helper()
+	root := filepath.Join(repoRoot(t), "testdata", fixture)
+	result, err := goext.New().Extract(extractOptions(root, nil))
+	if err != nil {
+		t.Fatalf("Extract(%s) error = %v, want nil: every label list in this fixture is a literal paul can read", fixture, err)
+	}
+	got := map[string]registry.Descriptor{}
+	for _, d := range result.Descriptors {
+		got[d.Name] = d
+	}
+	if len(got) != len(result.Descriptors) {
+		t.Fatalf("descriptors = %d, distinct names = %d: a family is one row", len(result.Descriptors), len(got))
+	}
+	return got
+}
+
+// TestExtractResolvesLabelsHeldInALiteralVariable is the case that made paul
+// refuse 35 declarations in go-mm-driver: a label list held in a variable whose
+// one write is a literal slice is the list the process registers, and the row's
+// producer is still the NewDesc line rather than the variable's.
+func TestExtractResolvesLabelsHeldInALiteralVariable(t *testing.T) {
+	fixture := filepath.Join(repoRoot(t), "testdata", "labels")
+	mustLine(t, filepath.Join(fixture, "metrics.go"), 14, `lbl := []string{"symbol", "venue"}`)
+	mustLine(t, filepath.Join(fixture, "metrics.go"), 15, `var side = []string{"symbol", "side"}`)
+	mustLine(t, filepath.Join(fixture, "metrics.go"), 18, `NewDesc("label_local_total"`)
+	mustLine(t, filepath.Join(fixture, "metrics.go"), 19, `NewDesc("label_var_total"`)
+
+	got := labelDescriptors(t, "labels")
+	want := map[string]struct {
+		labels   []string
+		producer string
+	}{
+		// A local written once, with `:=`.
+		"label_local_total": {labels: []string{"symbol", "venue"}, producer: "metrics.go:18"},
+		// A local declared with var.
+		"label_var_total": {labels: []string{"symbol", "side"}, producer: "metrics.go:19"},
+		// A package-level list declared in another file of the package.
+		"label_shared_total": {labels: []string{"venue", "stream"}, producer: "metrics.go:20"},
+		// The same local list spread with an ellipsis.
+		"label_spread_total": {labels: []string{"symbol", "venue"}, producer: "metrics.go:21"},
+		// A NewCounterVec-style constructor reads its list the same way.
+		"label_vec_total": {labels: []string{"venue", "stream"}, producer: "metrics.go:27"},
+	}
+	if len(got) != len(want) {
+		t.Fatalf("descriptors = %v, want %d rows", namesOf(got), len(want))
+	}
+	for name, expected := range want {
+		d, ok := got[name]
+		if !ok {
+			t.Fatalf("descriptors = %v, want %s", namesOf(got), name)
+		}
+		if joined, wantJoined := strings.Join(d.Labels, ","), strings.Join(expected.labels, ","); joined != wantJoined {
+			t.Fatalf("%s labels = %v, want %v (source order)", name, d.Labels, expected.labels)
+		}
+		if d.Producer != expected.producer {
+			t.Fatalf("%s producer = %q, want %q (the NewDesc line, not the variable's)", name, d.Producer, expected.producer)
+		}
+	}
+}
+
+// TestExtractResolvesAPackageLevelLabelListFromAnotherFile pins the cross-file
+// half on its own: the list is declared in names.go and used in metrics.go, and
+// the row's producer is the declaration that uses it.
+func TestExtractResolvesAPackageLevelLabelListFromAnotherFile(t *testing.T) {
+	fixture := filepath.Join(repoRoot(t), "testdata", "labels")
+	mustLine(t, filepath.Join(fixture, "names.go"), 7, `var sharedLabels = []string{"venue", "stream"}`)
+	mustLine(t, filepath.Join(fixture, "metrics.go"), 20, `NewDesc("label_shared_total"`)
+
+	d, ok := labelDescriptors(t, "labels")["label_shared_total"]
+	if !ok {
+		t.Fatal("label_shared_total = missing, want the row whose list lives in names.go")
+	}
+	if joined := strings.Join(d.Labels, ","); joined != "venue,stream" {
+		t.Fatalf("label_shared_total labels = %q, want \"venue,stream\"", joined)
+	}
+	if d.Producer != "metrics.go:20" {
+		t.Fatalf("label_shared_total producer = %q, want metrics.go:20", d.Producer)
+	}
+}
+
+// TestExtractResolvesLabelsPassedVariadically covers the spread form: the label
+// list argument is the same variable, written with an ellipsis, and the labels are
+// the ones it holds.
+func TestExtractResolvesLabelsPassedVariadically(t *testing.T) {
+	fixture := filepath.Join(repoRoot(t), "testdata", "labels")
+	mustLine(t, filepath.Join(fixture, "metrics.go"), 21, `lbl...)`)
+
+	d, ok := labelDescriptors(t, "labels")["label_spread_total"]
+	if !ok {
+		t.Fatal("label_spread_total = missing, want the row whose list is spread with an ellipsis")
+	}
+	if joined := strings.Join(d.Labels, ","); joined != "symbol,venue" {
+		t.Fatalf("label_spread_total labels = %q, want \"symbol,venue\"", joined)
+	}
+	if d.Producer != "metrics.go:21" {
+		t.Fatalf("label_spread_total producer = %q, want metrics.go:21", d.Producer)
+	}
+}
+
+// TestExtractRefusesLabelListsItCannotRead is the other half of following a
+// literal: five shapes are one step past one — a slice built by append, a list
+// reassigned after the use, a package literal appended to, a package var built by
+// a call, and a parameter — and each refuses with its file:line instead of being
+// guessed.
+func TestExtractRefusesLabelListsItCannotRead(t *testing.T) {
+	fixture := filepath.Join(repoRoot(t), "testdata", "labels-dynamic")
+	mustLine(t, filepath.Join(fixture, "metrics.go"), 22, `appended := append([]string{"symbol"}, "side")`)
+	mustLine(t, filepath.Join(fixture, "metrics.go"), 30, `reassigned = append(reassigned, "kind")`)
+	mustLine(t, filepath.Join(fixture, "metrics.go"), 37, `func fromParameter(labels []string)`)
+
+	_, err := goext.New().Extract(extractOptions(fixture, nil))
+	if err == nil {
+		t.Fatal("Extract() error = nil, want a refusal for five label lists paul cannot read")
+	}
+	var unresolved *goext.UnresolvedError
+	if !errors.As(err, &unresolved) {
+		t.Fatalf("Extract() error = %v, want an *UnresolvedError", err)
+	}
+	want := []struct{ position, expr string }{
+		{"metrics.go:25", "appended"},
+		{"metrics.go:26", "reassigned"},
+		{"metrics.go:27", "grown"},
+		{"metrics.go:28", "built"},
+		{"metrics.go:39", "labels"},
+	}
+	if len(unresolved.Items) != len(want) {
+		t.Fatalf("unresolved = %+v, want exactly %d items", unresolved.Items, len(want))
+	}
+	for i, expected := range want {
+		item := unresolved.Items[i]
+		if item.Position != expected.position {
+			t.Fatalf("unresolved[%d] = %+v, want %s", i, item, expected.position)
+		}
+		if item.Expr != expected.expr {
+			t.Fatalf("unresolved[%d] expr = %q, want %q", i, item.Expr, expected.expr)
+		}
+		if !strings.Contains(item.Detail, "the label list is a variable, so its labels cannot be read") {
+			t.Fatalf("unresolved[%d] detail = %q, want the label-list refusal", i, item.Detail)
+		}
+	}
+}
+
+// TestExtractRefusesADuplicateLabel covers the list that names one label twice: a
+// descriptor with a repeated variable label cannot register, so the error names
+// the label, whether it was written in the literal or read from the variable.
+func TestExtractRefusesADuplicateLabel(t *testing.T) {
+	fixture := filepath.Join(repoRoot(t), "testdata", "labels-duplicate")
+	mustLine(t, filepath.Join(fixture, "metrics.go"), 11, `var repeated = []string{"venue", "symbol", "venue"}`)
+
+	_, err := goext.New().Extract(extractOptions(fixture, nil))
+	if err == nil {
+		t.Fatal("Extract() error = nil, want a refusal for two lists naming a label twice")
+	}
+	var unresolved *goext.UnresolvedError
+	if !errors.As(err, &unresolved) {
+		t.Fatalf("Extract() error = %v, want an *UnresolvedError", err)
+	}
+	if len(unresolved.Items) != 2 {
+		t.Fatalf("unresolved = %+v, want the literal and the variable", unresolved.Items)
+	}
+	wantPositions := []string{"metrics.go:13", "metrics.go:15"}
+	for i, item := range unresolved.Items {
+		if item.Position != wantPositions[i] {
+			t.Fatalf("unresolved[%d] = %+v, want %s", i, item, wantPositions[i])
+		}
+		if !strings.Contains(item.Detail, `"venue"`) || !strings.Contains(item.Detail, "twice") {
+			t.Fatalf("unresolved[%d] detail = %q, want it to name the label and say it repeats", i, item.Detail)
+		}
+	}
+}
