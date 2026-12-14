@@ -1,0 +1,94 @@
+name: gates
+
+# Pull requests only: this workflow never merges, never pushes, never publishes.
+# The check is the review input; merging stays a human or parent step.
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+    # wave/** so a task PR into a wave branch is gated too. Without this line
+    # those PRs run no checks at all.
+    branches: [development, main, "wave/**"]
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+concurrency:
+  # A new push supersedes the run for that PR instead of stacking duplicate suites.
+  group: gates-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  go:
+    name: documents, gofmt, vet, build, tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # david check reads history for evidence revisions
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: gofmt
+        run: |
+          unformatted="$(gofmt -l .)"
+          if [ -n "$unformatted" ]; then
+            echo "gofmt found unformatted files:"; echo "$unformatted"
+            exit 1
+          fi
+
+      - name: go vet
+        run: go vet -p 2 ./...
+
+      - name: go build
+        run: CGO_ENABLED=0 go build ./...
+
+      - name: go test
+        run: go test -p 2 -count=1 ./...
+
+      - name: workflow YAML is valid (actionlint)
+        # A deprecated action runtime or a wrong input is otherwise only found
+        # when a release runs, which is the worst moment.
+        run: |
+          go install github.com/rhysd/actionlint/cmd/actionlint@latest
+          "$(go env GOPATH)/bin/actionlint" -color .github/workflows/*.yml
+
+      - name: shell scripts parse
+        run: |
+          shopt -s nullglob
+          for f in scripts/*.sh; do
+            echo "bash -n $f"; bash -n "$f"
+          done
+
+      - name: david (product documents)
+        # Built from the released tool, not from this tree: david is a separate
+        # product. Pinned to a tag so a david release cannot break this gate
+        # without a deliberate change here.
+        env:
+          DAVID_VERSION: v0.1.0
+        run: |
+          GOBIN="$RUNNER_TEMP/bin" go install "github.com/algoboy-kevin/go-david/cmd/david@${DAVID_VERSION}"
+          "$RUNNER_TEMP/bin/david" validate
+          "$RUNNER_TEMP/bin/david" check
+
+  race:
+    name: tests under the race detector
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 1
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: go test (race)
+        run: go test -p 2 -race -count=1 ./...

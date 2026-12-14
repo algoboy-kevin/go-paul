@@ -1,0 +1,41 @@
+# GoReleaser v2 configuration for the paul release binaries.
+# Run through scripts/release.sh (or `make release` / `make snapshot`).
+version: 2
+
+# The product is paul; the repository is go-paul. Archives must be named after
+# the product, because the install instructions and every issue report use that
+# name.
+project_name: paul
+
+builds:
+  - id: paul
+    binary: paul
+    main: ./cmd/paul
+    env:
+      - CGO_ENABLED=0
+    goos:
+      - darwin
+      - linux
+    goarch:
+      - arm64
+      - amd64
+    ldflags:
+      - -s -w
+      - -X github.com/algoboy-kevin/go-paul/internal/version.Version={{.Version}}
+
+archives:
+  - id: paul
+    ids:
+      - paul
+    formats:
+      - tar.gz
+    name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+
+checksum:
+  name_template: checksums.txt
+
+snapshot:
+  version_template: "{{ incpatch .Version }}-next"
+
+changelog:
+  disable: true

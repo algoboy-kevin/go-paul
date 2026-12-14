@@ -1,0 +1,19 @@
+# Go
+/paul
+/dist/
+*.test
+*.out
+coverage.*
+
+# Editors and OS
+.DS_Store
+.idea/
+.vscode/
+
+# david derived cache (never committed)
+.david/state.json
+.david/state.lock
+
+# paul derived cache (never committed; the registry itself IS committed)
+.paul/cache/
+.paul/*.tmp

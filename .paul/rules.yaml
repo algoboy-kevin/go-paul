@@ -1,0 +1,38 @@
+# paul rule set — the policy half of the contract.
+# Code lives in Go; policy lives here, so strictness can be tuned without a build.
+version: 1
+
+naming:
+  # A counter ends in _total; a gauge names its unit.
+  counter_suffix: _total
+  unit_suffixes: [_seconds, _usd, _quote, _bp, _bps, _ratio, _tokens, _bytes]
+  forbid_units_in_labels: true
+
+tiers:
+  # 0 core (strategy-agnostic) · 1 portfolio · 2 strategy · 3 event
+  levels: { 0: core, 1: portfolio, 2: strategy, 3: event }
+  # A tier-0 item may not be produced or required by a tier-2 one.
+  forbidden_dependencies: [{ from: 0, on: 2 }]
+  # Names tier 0 must never carry.
+  core_forbidden_words: [gms, gridmm, signal, pick, model, arm, block]
+
+budget:
+  max_labels_per_family: 5
+  max_series_per_family: 60
+  # Label names whose value set is unbounded: never a Prometheus label.
+  forbid_unbounded_labels: [cloid, oid, tid, req_seq, batch_seq, error]
+
+events:
+  # Every event row carries this envelope; typed columns are promoted per type.
+  required_envelope: [ts_ns, seq, run_id, type, venue, symbol, payload]
+  require_declared_type: true
+
+status:
+  # A registry row is one of these. `dead` is a finding, not a resting place.
+  allowed: [exists, dead, proposed]
+
+ratchet:
+  # strict = every descriptor must have a row and every row a descriptor.
+  # new_only = only violations introduced by this change fail, so an existing
+  # estate can be brought into compliance instead of blocking on day one.
+  mode: new_only

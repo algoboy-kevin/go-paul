@@ -1,0 +1,32 @@
+id: R7
+title: "Events are checked against one envelope and a declared type"
+statement: "Given an event schema, when check runs, then a payload missing a required envelope field fails and an undeclared event type fails."
+rationale: "The event store is the second half of the two-store law. An event without a timestamp, a type or a payload cannot be joined or reasoned about later."
+priority: must
+phase: "0.1.0"
+state: draft
+features: [F2]
+needs: [R1]
+blocked: false
+criteria:
+  - id: R7.1
+    text: "Given an event schema missing one required envelope field, when check runs, then it fails naming the field."
+    state: not_run
+    evidence_level: unit
+  - id: R7.2
+    text: "Given an event type used in the schema but absent from the registry, when check runs, then it fails naming the type."
+    state: not_run
+    evidence_level: unit
+body: |
+  ## Statement
+
+  Given an event schema, when check runs, then a payload missing a required envelope field fails and an undeclared event type fails.
+
+  ## Rationale
+
+  The event store is the second half of the two-store law. An event without a timestamp, a type or a payload cannot be joined or reasoned about later.
+
+  ## Acceptance
+
+  * **R7.1** - Given an event schema missing one required envelope field, when check runs, then it fails naming the field.
+  * **R7.2** - Given an event type used in the schema but absent from the registry, when check runs, then it fails naming the type.

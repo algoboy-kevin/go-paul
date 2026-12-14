@@ -1,0 +1,11 @@
+schema_version: 1
+slug: "go-paul"
+name: "Go Paul"
+docs_root: ".paul/docs"
+release_branch: "main"
+active_card_statuses:
+  in_progress: "active"
+  todo: "active"
+approval_gates: ["strict"]
+phases: ["0.1.0"]
+agents_md: "AGENTS.md"
