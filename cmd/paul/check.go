@@ -62,6 +62,15 @@ store holds it (R7). Every threshold — the label budget, the cardinality budge
 the counter suffix, the unit suffixes — comes from .paul/rules.yaml, and a rule key
 paul does not know is an error rather than a rule that silently does nothing (S2).
 
+Naming is checked per store: naming holds a shared default and naming.stores one
+block per store that overrides it, because a family name in Prometheus, a table in
+Postgres and a topic in Kafka are not the same kind of name. A convention stated
+for one store never fires on a source in another, a source with no generated type
+is still checked for the shapes its store has, and a configured rule that cannot
+run — a column convention for a series store, or allow_dimensionless: true, which
+switches the unit rule off — is printed as a notice on every run instead of being
+dropped.
+
 Every run prints dead_count, idle_count and unknown_count. dead_count is the number
 of rows whose evidence is absent while their status is active; it is a one-way
 ratchet when rules.ratchet.fail_on_dead_delta is true, so it may fall and may not

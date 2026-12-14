@@ -217,10 +217,20 @@ type policyFile struct {
 	// conformance checker's; they are declared as nodes so the strict decoder
 	// accepts them without reading them, exactly as the blocks below are.
 	Naming struct {
-		DynamicNames       []DynamicName `yaml:"dynamic_names"`
-		CounterSuffix      yaml.Node     `yaml:"counter_suffix"`
-		UnitSuffixes       yaml.Node     `yaml:"unit_suffixes"`
-		AllowDimensionless yaml.Node     `yaml:"allow_dimensionless"`
+		DynamicNames        []DynamicName `yaml:"dynamic_names"`
+		CounterSuffix       yaml.Node     `yaml:"counter_suffix"`
+		UnitSuffixes        yaml.Node     `yaml:"unit_suffixes"`
+		AllowDimensionless  yaml.Node     `yaml:"allow_dimensionless"`
+		Case                yaml.Node     `yaml:"case"`
+		RequiredPrefix      yaml.Node     `yaml:"required_prefix"`
+		ColumnCase          yaml.Node     `yaml:"column_case"`
+		RequireCreatedAt    yaml.Node     `yaml:"require_created_at"`
+		RequirePartitionKey yaml.Node     `yaml:"require_partition_key"`
+		TopicPattern        yaml.Node     `yaml:"topic_pattern"`
+		// Stores is the per-store half of the naming rules: a map keyed by store,
+		// read only by the conformance checker. It is a node here for the same
+		// reason the keys above are.
+		Stores yaml.Node `yaml:"stores"`
 	} `yaml:"naming"`
 	Version   yaml.Node `yaml:"version"`
 	Stability yaml.Node `yaml:"stability"`
