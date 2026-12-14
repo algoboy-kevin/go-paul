@@ -89,6 +89,16 @@ When the row declares `ev` but no home records `ev_observed`, no ev finding is
 raised: silence is not evidence (R5.4). `seq_gap_count` is recorded, not judged in
 this release.
 
+### Multi-object homes (ruling 2026-12-14, parent review of PD-17)
+
+A home is a set of objects (partitions), so its row summary is folded from the objects of that
+home: `row_count` and `ev` counts sum, `seq_gap_count` sums, and `min_seq`/`max_seq` span the
+union. A listing where only some objects of one home carry a `rows` block is refused, naming both
+objects: a partial sum written as the home's row count is a guess, not a reading. A `rows` block on
+a home whose row is not a `fact` stops the run, naming the row, the source and the shape.
+`min_seq` and `max_seq` are parsed and validated but not written to the registry (S1 names three
+generated fields); `seq_gap_count` is written only when the artefact reported it.
+
 ### Out of scope
 
 - `sample_rate` comparison: the row summary carries no sampling fraction; an owner
