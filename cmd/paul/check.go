@@ -93,7 +93,7 @@ also fails a public row whose primary home nobody has verified.
 check writes nothing, fixes nothing, and never calls a row absent from a partial
 view: an evidence-only view cannot see a data point that has not observed yet, so
 its silence proves nothing (R5.4).`,
-		Args: cobra.NoArgs,
+		Args: noArgs,
 		// The verdict is the exit code and the report is the answer, so the command
 		// prints an error itself instead of letting the tree print a second copy of
 		// "does not conform" over the report it just wrote. A run that could not
@@ -125,7 +125,7 @@ its silence proves nothing (R5.4).`,
 func runCheck(out io.Writer, opts checkOptions) error {
 	rules, err := check.LoadRules(opts.rulesPath)
 	if err != nil {
-		return fmt.Errorf("check: %w", err)
+		return asUsageError(fmt.Errorf("check: %w", err))
 	}
 
 	// The declared type registry is an input, read before anything else so a
@@ -134,7 +134,7 @@ func runCheck(out io.Writer, opts checkOptions) error {
 	if strings.TrimSpace(opts.typeRegistryPath) != "" {
 		types, err := check.LoadTypeRegistry(opts.typeRegistryPath)
 		if err != nil {
-			return fmt.Errorf("check: %w", err)
+			return asUsageError(fmt.Errorf("check: %w", err))
 		}
 		typeRegistry = &types
 	}
@@ -143,16 +143,16 @@ func runCheck(out io.Writer, opts checkOptions) error {
 	switch {
 	case err == nil:
 	case errors.Is(err, fs.ErrNotExist):
-		return fmt.Errorf("check: %s does not exist: run paul gen first, then author the rows it discovers", opts.registryPath)
+		return asUsageError(fmt.Errorf("check: %s does not exist: run paul gen first, then author the rows it discovers", opts.registryPath))
 	default:
-		return fmt.Errorf("check: %w", err)
+		return asUsageError(fmt.Errorf("check: %w", err))
 	}
 
 	// The exact bytes, because the schema is checked against the file as committed
 	// rather than against the struct paul decoded from it.
 	registryDoc, err := os.ReadFile(opts.registryPath)
 	if err != nil {
-		return fmt.Errorf("check: read %s: %w", opts.registryPath, err)
+		return asUsageError(fmt.Errorf("check: read %s: %w", opts.registryPath, err))
 	}
 	schemaPath := opts.schemaPath
 	if schemaPath == "" {
@@ -160,7 +160,7 @@ func runCheck(out io.Writer, opts checkOptions) error {
 	}
 	schemaDoc, err := os.ReadFile(schemaPath)
 	if err != nil {
-		return fmt.Errorf("check: read the registry schema: %w (the schema is part of the contract; copy .paul/schema/registry.schema.json next to the registry)", err)
+		return asUsageError(fmt.Errorf("check: read the registry schema: %w (the schema is part of the contract; copy .paul/schema/registry.schema.json next to the registry)", err))
 	}
 
 	registryAbs, err := filepath.Abs(opts.registryPath)
@@ -184,11 +184,11 @@ func runCheck(out io.Writer, opts checkOptions) error {
 	if strings.TrimSpace(opts.exposition) != "" {
 		extractor, ok := extract.Lookup(opts.lang)
 		if !ok {
-			return fmt.Errorf("check: --lang %q is not an extractor: available: %s", opts.lang, strings.Join(extract.Langs(), ", "))
+			return asUsageError(fmt.Errorf("check: --lang %q is not an extractor: available: %s", opts.lang, strings.Join(extract.Langs(), ", ")))
 		}
 		expositionBytes, err := exposition.Read(opts.exposition)
 		if err != nil {
-			return fmt.Errorf("check: %w", err)
+			return asUsageError(fmt.Errorf("check: %w", err))
 		}
 		result, err := extractor.Extract(extract.Options{
 			Root:           opts.root,
@@ -215,7 +215,7 @@ func runCheck(out io.Writer, opts checkOptions) error {
 		} else {
 			base, err := check.LoadBase(opts.root, opts.diff, opts.registryPath)
 			if err != nil {
-				return fmt.Errorf("check: %w", err)
+				return asUsageError(fmt.Errorf("check: %w", err))
 			}
 			in.Base = base
 		}

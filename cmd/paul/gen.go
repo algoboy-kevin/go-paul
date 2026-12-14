@@ -93,7 +93,7 @@ then dates the verdict from the artefact rather than from its own clock.
 A run also writes .paul/registry.stamp.json with the commit, the registry digest,
 the registry commit and the evidence digest, so a tape resolves against the
 contract that produced it.`,
-		Args: cobra.NoArgs,
+		Args: noArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			// A flag the operator passed with no columns is a mistake to name, not
 			// an instruction to derive one silently.
@@ -120,17 +120,17 @@ contract that produced it.`,
 func runGen(out io.Writer, opts genOptions) error {
 	requests, err := evidenceRequests(opts.evidence, opts.exposition)
 	if err != nil {
-		return fmt.Errorf("gen: %w", err)
+		return asUsageError(fmt.Errorf("gen: %w", err))
 	}
 	if len(requests) == 0 {
-		return errors.New("gen: no evidence: pass --evidence <store>=<path> at least once, e.g. --evidence prometheus=./metrics.txt --evidence postgres=./information_schema.json; a verdict about a store comes from its evidence and never from a source scan (R4). --exposition is the deprecated alias for the prometheus store")
+		return asUsageError(errors.New("gen: no evidence: pass --evidence <store>=<path> at least once, e.g. --evidence prometheus=./metrics.txt --evidence postgres=./information_schema.json; a verdict about a store comes from its evidence and never from a source scan (R4). --exposition is the deprecated alias for the prometheus store"))
 	}
 	if opts.exposition != "" {
 		fmt.Fprintln(out, "gen: warning: --exposition is deprecated and is read as --evidence prometheus=<path>; it is removed in the next release")
 	}
 	extractor, ok := extract.Lookup(opts.lang)
 	if !ok {
-		return fmt.Errorf("gen: --lang %q is not an extractor: available: %s", opts.lang, strings.Join(extract.Langs(), ", "))
+		return asUsageError(fmt.Errorf("gen: --lang %q is not an extractor: available: %s", opts.lang, strings.Join(extract.Langs(), ", ")))
 	}
 
 	readings := make([]evidence.Reading, 0, len(requests))
@@ -138,10 +138,10 @@ func runGen(out io.Writer, opts genOptions) error {
 	for _, request := range requests {
 		reading, err := evidence.Open(request.key, request.path)
 		if err != nil {
-			return fmt.Errorf("gen: --evidence %s=%s: %w", request.key, request.path, err)
+			return asUsageError(fmt.Errorf("gen: --evidence %s=%s: %w", request.key, request.path, err))
 		}
 		if first, ok := byStore[reading.Store]; ok {
-			return fmt.Errorf("gen: two dumps for the %s store (%s and %s): one run reads one dump per store, because the second would silently decide the verdicts the first found", reading.Store, first, request.path)
+			return asUsageError(fmt.Errorf("gen: two dumps for the %s store (%s and %s): one run reads one dump per store, because the second would silently decide the verdicts the first found", reading.Store, first, request.path))
 		}
 		byStore[reading.Store] = request.path
 		readings = append(readings, reading)
@@ -149,7 +149,7 @@ func runGen(out io.Writer, opts genOptions) error {
 
 	asOf, err := runAsOf(opts.verdictAsOf, readings, time.Now())
 	if err != nil {
-		return fmt.Errorf("gen: %w", err)
+		return asUsageError(fmt.Errorf("gen: %w", err))
 	}
 
 	rulesPath := opts.rulesPath
@@ -161,7 +161,7 @@ func runGen(out io.Writer, opts genOptions) error {
 	// would be a policy the walk already ignored.
 	policy, err := registry.LoadPolicy(rulesPath)
 	if err != nil {
-		return fmt.Errorf("gen: %w", err)
+		return asUsageError(fmt.Errorf("gen: %w", err))
 	}
 	// A source-reading extractor accepts the authored exemptions through this
 	// seam. The command names no language: the interface is declared here, in
@@ -205,7 +205,7 @@ func runGen(out io.Writer, opts genOptions) error {
 	default:
 		// Never overwrite a registry paul cannot read: that file holds the only
 		// copy of the authored half.
-		return fmt.Errorf("gen: %w", err)
+		return asUsageError(fmt.Errorf("gen: %w", err))
 	}
 
 	// An extractor that reads the exposition has already turned it into
@@ -261,11 +261,11 @@ func runGen(out io.Writer, opts genOptions) error {
 	}
 	schema, err := os.ReadFile(schemaPath)
 	if err != nil {
-		return fmt.Errorf("gen: read the registry schema: %w (the schema is part of the contract; copy .paul/schema/registry.schema.json next to the registry)", err)
+		return asUsageError(fmt.Errorf("gen: read the registry schema: %w (the schema is part of the contract; copy .paul/schema/registry.schema.json next to the registry)", err))
 	}
 	defects, err := registry.ValidateDocument(schema, data)
 	if err != nil {
-		return fmt.Errorf("gen: %w", err)
+		return asUsageError(fmt.Errorf("gen: %w", err))
 	}
 	if len(defects) > 0 {
 		return fmt.Errorf("gen: the registry paul built does not satisfy %s:\n  %s", schemaPath, registry.FormatDefects(defects))
@@ -427,17 +427,19 @@ func deriveEnvelope(homes []factHome) []string {
 
 // statedEnvelope reads --envelope: a comma-separated column list, order preserved.
 // An empty entry and a duplicate are refused by name, because both mean the
-// operator's list is not the list paul would write.
+// operator's list is not the list paul would write. Both are usage errors — the
+// flag value is malformed and no run could start from it — while a well-formed list
+// a fact home cannot honour is a finding about the estate and stays exit 1 (S3).
 func statedEnvelope(value string) ([]string, error) {
 	columns := make([]string, 0, 8)
 	seen := make(map[string]bool, 8)
 	for _, raw := range strings.Split(value, ",") {
 		column := strings.TrimSpace(raw)
 		if column == "" {
-			return nil, fmt.Errorf("--envelope %q has an empty column: pass a comma-separated list such as --envelope schema,run_id,seq", value)
+			return nil, asUsageError(fmt.Errorf("--envelope %q has an empty column: pass a comma-separated list such as --envelope schema,run_id,seq", value))
 		}
 		if seen[column] {
-			return nil, fmt.Errorf("--envelope names the column %q twice: an envelope is a set of columns, so name each one once", column)
+			return nil, asUsageError(fmt.Errorf("--envelope names the column %q twice: an envelope is a set of columns, so name each one once", column))
 		}
 		seen[column] = true
 		columns = append(columns, column)

@@ -37,7 +37,7 @@ declare — so a notebook reads the contract instead of parsing Markdown (R6.3).
 missing (R9.3). A store whose data points are all declared is listed with a zero in
 verified rather than left out: "nobody looked" is the answer the reader came for,
 and omitting it is how a catalog makes an unverified store look watched.`,
-		Args: cobra.NoArgs,
+		Args: noArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			return runInventory(cmd.OutOrStdout(), opts)
 		},
@@ -55,9 +55,9 @@ func runInventory(out io.Writer, opts inventoryOptions) error {
 	switch {
 	case err == nil:
 	case errors.Is(err, fs.ErrNotExist):
-		return fmt.Errorf("inventory: %s does not exist: run paul gen first, then author the rows it discovers", opts.registryPath)
+		return asUsageError(fmt.Errorf("inventory: %s does not exist: run paul gen first, then author the rows it discovers", opts.registryPath))
 	default:
-		return fmt.Errorf("inventory: %w", err)
+		return asUsageError(fmt.Errorf("inventory: %w", err))
 	}
 
 	if opts.json {
