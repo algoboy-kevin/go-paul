@@ -14,7 +14,11 @@ criteria:
     state: not_run
     evidence_level: unit
   - id: R3.2
-    text: "Given a tier-0 data point produced or required by a tier-2 one, when check runs, then it fails naming both rows."
+    text: "Given a tier-0 row whose Go package imports the package that declares tier-2 rows, when check runs, then it fails naming both rows and the import."
+    state: not_run
+    evidence_level: unit
+  - id: R3.3
+    text: "Given an event row carrying strategy vocabulary, when check runs against the event store, then it is required to be tier 2, because the core-versus-strategy boundary runs inside the store and not only across it."
     state: not_run
     evidence_level: unit
 body: |
@@ -29,4 +33,5 @@ body: |
   ## Acceptance
 
   * **R3.1** - Given a tier-0 row whose name contains a word from core_forbidden_words, when check runs, then it fails naming the word.
-  * **R3.2** - Given a tier-0 data point produced or required by a tier-2 one, when check runs, then it fails naming both rows.
+  * **R3.2** - Given a tier-0 row whose Go package imports the package that declares tier-2 rows, when check runs, then it fails naming both rows and the import.
+  * **R3.3** - Given an event row carrying strategy vocabulary, when check runs against the event store, then it is required to be tier 2, because the core-versus-strategy boundary runs inside the store and not only across it.

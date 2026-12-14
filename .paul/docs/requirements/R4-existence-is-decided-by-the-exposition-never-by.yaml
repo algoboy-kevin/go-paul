@@ -21,6 +21,10 @@ criteria:
     text: "Given a saved exposition file and no running service, when gen runs against the file, then it produces the same rows as a live scrape."
     state: not_run
     evidence_level: unit
+  - id: R4.4
+    text: "Given a metric family whose labels make it emit no series until its first observation, when the series is absent from the exposition, then the row is marked absent rather than dead, and only an authored status of idle exempts it from the R2.2 failure."
+    state: not_run
+    evidence_level: unit
 body: |
   ## Statement
 
@@ -35,3 +39,4 @@ body: |
   * **R4.1** - Given an exposition containing a series, when gen runs, then that series' row has status exists.
   * **R4.2** - Given a descriptor declared in source whose series is absent from the exposition, when gen runs, then the row is not marked exists.
   * **R4.3** - Given a saved exposition file and no running service, when gen runs against the file, then it produces the same rows as a live scrape.
+  * **R4.4** - Given a metric family whose labels make it emit no series until its first observation, when the series is absent from the exposition, then the row is marked absent rather than dead, and only an authored status of idle exempts it from the R2.2 failure.

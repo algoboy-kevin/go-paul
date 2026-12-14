@@ -17,13 +17,22 @@ body: ""
 `paul gen` writes `.paul/registry.json`: for every data point it finds, the mechanical fields come from the source
 (provenance) and the exposition (existence), and every authored field already in the file is preserved.
 
+Every run also writes a snapshot stamp — `git_sha`, `registry_sha256`, `exposition_sha256` — archived with the run
+manifest, so a tape from last month resolves against the contract that produced it instead of today's. A saved
+exposition is enough to prove existence at an instant; it is not enough to interpret a month-old range query, and that
+difference is why the stamp exists.
+
+`emitted` (`exists`/`absent`) is generated and never authored: the exposition decides it. `status` (`active`, `idle`,
+`deprecated`, `proposed`) is authored and never generated. The first draft of this feature conflated the two.
+
 Two extractors ship: `go` (AST walk over `prometheus.NewDesc` and the recorder row structs, adds `producer: file:line`)
 and `scrape` (reads a `/metrics` text exposition or a saved fixture, language-blind). The registry, the checks and the
 reports are identical whichever produced the rows.
 
 ## Boundary
 
-Does not decide tiers, definitions or consumers — those are authored. Does not start a service, and does not query a
+Does not decide tiers, stores, definitions, aggregation or consumers — those are authored. Does not resolve a
+revision from a month ago: it stamps the current one, and `diff` (F4, 0.2.0) compares two. Does not start a service, and does not query a
 Prometheus server: it reads an exposition file or a URL the operator passes.
 
 ## Acceptance

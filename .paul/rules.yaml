@@ -1,38 +1,53 @@
-# paul rule set — the policy half of the contract.
-# Code lives in Go; policy lives here, so strictness can be tuned without a build.
+# paul rule set - the policy half of the contract.
+# Code lives in Go; policy lives here, so strictness is tuned without a build.
 version: 1
 
 naming:
-  # A counter ends in _total; a gauge names its unit.
+  # A counter ends in _total; a gauge names its unit or declares itself dimensionless.
   counter_suffix: _total
-  unit_suffixes: [_seconds, _usd, _quote, _bp, _bps, _ratio, _tokens, _bytes]
-  forbid_units_in_labels: true
+  unit_suffixes: [_seconds, _usd, _quote, _bp, _bps, _ratio, _tokens, _bytes, _count, _state, _info]
+  # kappa, beta, sharpe and friends are legitimately dimensionless: an explicit
+  # unit beats a suffix nobody can satisfy.
+  allow_dimensionless: true
+  # Cut in v0.1.0: too noisy on legitimate labels such as window="5m".
 
 tiers:
-  # 0 core (strategy-agnostic) · 1 portfolio · 2 strategy · 3 event
-  levels: { 0: core, 1: portfolio, 2: strategy, 3: event }
-  # A tier-0 item may not be produced or required by a tier-2 one.
+  # 0 core (strategy-agnostic), 1 portfolio, 2 strategy.
+  # The store is NOT a tier: events live in parquet and still carry the
+  # core-versus-strategy boundary (R3.3).
+  levels: { 0: core, 1: portfolio, 2: strategy }
   forbidden_dependencies: [{ from: 0, on: 2 }]
   # Names tier 0 must never carry.
   core_forbidden_words: [gms, gridmm, signal, pick, model, arm, block]
 
+stores:
+  allowed: [prometheus, parquet]
+
 budget:
   max_labels_per_family: 5
-  max_series_per_family: 60
+  # 90, not 60: 30 symbols x 2 sides already consumes 60 before a venue or a
+  # reason label is added, so 60 had no headroom and would have failed on day one.
+  max_series_per_family: 90
   # Label names whose value set is unbounded: never a Prometheus label.
   forbid_unbounded_labels: [cloid, oid, tid, req_seq, batch_seq, error]
 
 events:
-  # Every event row carries this envelope; typed columns are promoted per type.
-  required_envelope: [ts_ns, seq, run_id, type, venue, symbol, payload]
+  # mono_ns as well as ts_ns: sub-millisecond causality needs the monotonic clock,
+  # because wall time skews and a run that steps its clock loses ordering.
+  required_envelope: [ts_ns, mono_ns, seq, run_id, type, venue, symbol, payload]
   require_declared_type: true
+  # A promoted column carries a type, not just a name (R7.3).
+  require_typed_promoted_columns: true
 
 status:
-  # A registry row is one of these. `dead` is a finding, not a resting place.
-  allowed: [exists, dead, proposed]
+  # Authored intent. Emission (exists/absent) is generated and lives in its own field.
+  allowed: [active, idle, deprecated, proposed]
 
 ratchet:
-  # strict = every descriptor must have a row and every row a descriptor.
-  # new_only = only violations introduced by this change fail, so an existing
-  # estate can be brought into compliance instead of blocking on day one.
+  # strict = every descriptor needs a row and every row a descriptor.
+  # new_only = only violations this change introduces fail, so an existing estate
+  # can be adopted without a big-bang cleanup.
   mode: new_only
+  # But dead rows are never grandfathered silently: every run prints dead_count,
+  # and this makes the count a one-way ratchet that may only fall.
+  fail_on_dead_delta: true

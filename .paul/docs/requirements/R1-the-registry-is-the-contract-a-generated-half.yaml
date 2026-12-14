@@ -14,11 +14,15 @@ criteria:
     state: not_run
     evidence_level: unit
   - id: R1.2
-    text: "Given authored fields (tier, definition, consumer, owner, status) on a row, when gen runs, then those fields are unchanged."
+    text: "Given authored fields (tier, definition, consumer, owner, aggregation, window) on a row, when gen runs, then those fields are unchanged."
     state: not_run
     evidence_level: unit
   - id: R1.3
     text: "Given a row whose authored half is missing a field, when check runs, then it reports the row, the field and the fix."
+    state: not_run
+    evidence_level: unit
+  - id: R1.4
+    text: "Given a row, when gen runs, then emission (exists, absent) is written in the generated half while the authored status is untouched, so the two can never disagree about the same field."
     state: not_run
     evidence_level: unit
 body: |
@@ -33,5 +37,6 @@ body: |
   ## Acceptance
 
   * **R1.1** - Given a registry row for a series that exists, when gen runs, then name, type, unit, labels, cardinality and producer match the source and the exposition.
-  * **R1.2** - Given authored fields (tier, definition, consumer, owner, status) on a row, when gen runs, then those fields are unchanged.
+  * **R1.2** - Given authored fields (tier, definition, consumer, owner, aggregation, window) on a row, when gen runs, then those fields are unchanged.
   * **R1.3** - Given a row whose authored half is missing a field, when check runs, then it reports the row, the field and the fix.
+  * **R1.4** - Given a row, when gen runs, then emission (exists, absent) is written in the generated half while the authored status is untouched, so the two can never disagree about the same field.

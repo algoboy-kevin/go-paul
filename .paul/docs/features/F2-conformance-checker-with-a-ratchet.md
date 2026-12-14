@@ -16,10 +16,16 @@ body: ""
 
 `paul check` compares the registry against the source and the exposition and fails on drift: a descriptor with no row,
 a row with no descriptor, a tier-0 row that names or depends on a strategy, a unit or label that breaks the rules, a
-cardinality over budget, and an event payload that breaks the envelope.
+cardinality over budget, and an event payload that breaks the envelope — plus an absent series whose authored status
+is not `idle`, and any growth in the dead count.
 
 `--diff <rev>` is the ratchet: violations present at the merge base are reported as grandfathered and do not fail the
-gate, so an existing estate can be brought into compliance instead of being blocked on day one.
+gate, so an existing estate can be adopted instead of being blocked on day one.
+
+Dead rows are the exception and are never grandfathered silently: every run prints `dead_count`, and
+`fail_on_dead_delta` makes it a one-way ratchet that may only fall. A backlog that is published can be paid down; one
+that is grandfathered becomes invisible, and an absent series a consumer still trusts is the failure this tool exists
+to catch.
 
 ## Boundary
 

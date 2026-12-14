@@ -45,7 +45,9 @@ A static Go CLI that keeps a service's telemetry and its committed registry in s
 | `gen` | builds or refreshes the mechanical half of the registry from the code (provenance) and the exposition (existence) |
 | `check` | compares code and exposition against the registry and fails on drift, plus the naming, unit, cardinality, tier and dead-row rules |
 | `report` | regenerates the human tables (`CORE.md`, `STRATEGY.md`, `EVENTS.md`) from the registry, so a document cannot rot |
-| `diff` | the ratchet — fail only on violations this change introduces, so an existing estate can be adopted without a big-bang cleanup |
+| `inventory` | exports the same rows as versioned JSON, so a notebook reads the contract instead of parsing Markdown |
+| `diff` | classifies what appeared, vanished, changed unit, changed type or changed tier between two revisions (0.2.0) |
+| `check --diff <rev>` | the ratchet — fail only on violations this change introduces, so an existing estate can be adopted without a big-bang cleanup |
 
 ## The registry contract
 
@@ -53,12 +55,17 @@ A static Go CLI that keeps a service's telemetry and its committed registry in s
 
 | half | fields | who writes it |
 |---|---|---|
-| generated | `type`, `unit`, `labels`, `cardinality`, `producer` | `paul gen`, every run, overwritten |
-| authored | `tier`, `definition`, `consumer`, `owner`, `status` | a human, never overwritten |
+| generated | `type`, `unit`, `labels`, `cardinality`, `producer`, `emitted` | `paul gen`, every run, overwritten |
+| authored | `tier`, `store`, `definition`, `consumer`, `owner`, `status`, `aggregation`, `window` | a human, never overwritten |
 
 The split is the whole design: the code cannot drift from the inventory, and the judgement stays a reviewable diff
-instead of something a generator invents. `status` is one of `exists`, `dead`, `proposed` — `exists` is granted by the
-exposition alone, never by finding a declaration in source.
+instead of something a generator invents. Emission (`emitted`: `exists` or `absent`) is a generated fact, granted by the
+exposition alone and never by finding a declaration in source. Status (`active`, `idle`, `deprecated`, `proposed`) is
+authored intent. They are separate fields because they answer separate questions, and the first draft of S1 wrongly put
+both in the authored half.
+
+A registry snapshot is stamped per run (`git_sha`, `registry_sha256`, `exposition_sha256`), so a tape produced last
+month resolves against the contract as it was then.
 
 ## Tiers
 
@@ -67,7 +74,10 @@ exposition alone, never by finding a declaration in source.
 | 0 core | anyone | no strategy vocabulary: `mm_side_live`, never `mm_gms_pick_bps` |
 | 1 portfolio | the book | the invariants and their inputs |
 | 2 strategy | one strategy family | namespaced, opt-in, never required by tier 0 |
-| 3 event | the event store | envelope plus a declared type |
+
+The **store** (`prometheus` or `parquet`) is orthogonal to the tier. There is no tier 3: the event store is a place, not
+a layer, and it carries the same core-versus-strategy boundary inside it — a fill is core, a strategy's shadow pick is
+tier 2.
 
 If a tier-0 dashboard breaks when a tier-2 namespace disappears, the tiering was violated.
 
@@ -89,3 +99,6 @@ repository and an exposition; it writes the registry and the reports. No network
 - `check` runs on an estate it has never seen using only the exposition, with no language-specific extractor.
 - Adding a second strategy family requires no change to paul and no new core series.
 - The six dead series in the sibling repository are caught by `check` rather than by a reader noticing an empty panel.
+- A tape from last month resolves against the registry revision that produced it, not against today's.
+- No gauge family needs the reader to guess whether it is instantaneous, rolling or cumulative: `aggregation` and
+  `window` say so.
