@@ -24,6 +24,15 @@ body: ""
 | `status` | allowed authored values | paul |
 | `ratchet` | `strict` or `new_only`, and the dead-count ratchet | paul |
 
+A naming convention is held against the **identifier the store knows the data point by** — the family in a
+`metrics:` locator, the table in a `public.orders` locator, the topic in a `topic:` locator — not against the registry's
+row name. A row may be named after the dashboard while the store spells it differently, and the convention is about what
+the store holds. A locator that names no identifier (an `s3://…` path) has no identifier to hold to a convention, so a
+rule stated for such a store is reported **inert** rather than silently skipped.
+
+Every naming key must be written out, even when empty: a partially specified `naming` block is refused at load, so a
+convention cannot be half-applied by omission.
+
 That split is the whole point of DOC2: a word like `tenant` or `symbol` means something to one domain and nothing to
 another, so it is configuration a project writes, never a default paul ships.
 
