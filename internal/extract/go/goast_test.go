@@ -774,3 +774,140 @@ func TestExtractRefusesADuplicateLabel(t *testing.T) {
 		}
 	}
 }
+
+// dynamicLabelsFixture is the tree whose one NewDesc takes a runtime name AND a
+// runtime label list: paul can read neither, so an entry has to state both or say
+// that the evidence does.
+const dynamicLabelsFixture = "dynamic-labels"
+
+// dynamicLabelsLine is the line every entry for that fixture points at, asserted
+// below so a fixture edit cannot turn these tests into a tautology.
+const dynamicLabelsLine = 26
+
+// dynamicLabelEntries is the allowlist an operator writes for the fixture: one
+// family states its set, one defers to the evidence, and one defers with nothing
+// written down for it yet.
+func dynamicLabelEntries() []registry.DynamicName {
+	return []registry.DynamicName{
+		{
+			File:   "metrics.go",
+			Line:   dynamicLabelsLine,
+			Family: "dynl_spread_bps",
+			Labels: registry.DynamicLabels{Set: true, Names: []string{"venue", "symbol"}},
+			Why:    "the profile supplies the name and the label names",
+		},
+		{
+			File:   "metrics.go",
+			Line:   dynamicLabelsLine,
+			Family: "dynl_edge_bps",
+			Labels: registry.DynamicLabels{Set: true, Dynamic: true},
+			Why:    "the profile appends its own label names",
+		},
+	}
+}
+
+// TestExtractRefusesARunTimeLabelListWithoutAnEntry is the unchanged half at the new
+// fixture: with no entry the run refuses and names the exact file:line, because a
+// row that goes missing silently is the failure paul exists to prevent.
+func TestExtractRefusesARunTimeLabelListWithoutAnEntry(t *testing.T) {
+	fixture := filepath.Join(repoRoot(t), "testdata", dynamicLabelsFixture)
+	mustLine(t, filepath.Join(fixture, "metrics.go"), dynamicLabelsLine, `prometheus.NewDesc(p.name, "Profile series.", p.labels, nil)`)
+
+	_, err := goext.New().Extract(extractOptions(fixture, nil))
+	if err == nil {
+		t.Fatal("Extract() error = nil, want a refusal for a name paul cannot read")
+	}
+	var unresolved *goext.UnresolvedError
+	if !errors.As(err, &unresolved) {
+		t.Fatalf("Extract() error = %v, want an *UnresolvedError", err)
+	}
+	if len(unresolved.Items) != 1 {
+		t.Fatalf("unresolved = %+v, want exactly the one declaration", unresolved.Items)
+	}
+	item := unresolved.Items[0]
+	wantPosition := fmt.Sprintf("metrics.go:%d", dynamicLabelsLine)
+	if item.Position != wantPosition {
+		t.Fatalf("unresolved[0] position = %q, want %q", item.Position, wantPosition)
+	}
+	if !strings.Contains(item.Detail, "name") || !strings.Contains(item.Expr, "p.name") {
+		t.Fatalf("unresolved[0] = %+v, want the name and the expression as written", item)
+	}
+	if !strings.Contains(err.Error(), "naming.dynamic_names") {
+		t.Fatalf("Extract() error = %q, want the fix to name the allowlist", err)
+	}
+}
+
+// TestExtractTakesTheAuthoredLabelList is the explicit half of the field: the entry
+// states the set, so it stands in for a literal paul could not read, in the order
+// the author wrote it.
+func TestExtractTakesTheAuthoredLabelList(t *testing.T) {
+	fixture := filepath.Join(repoRoot(t), "testdata", dynamicLabelsFixture)
+
+	result, err := goext.New().WithDynamicNames(dynamicLabelEntries()).Extract(extractOptions(fixture, nil))
+	if err != nil {
+		t.Fatalf("Extract() error = %v, want nil with the position listed", err)
+	}
+	got := map[string]registry.Descriptor{}
+	for _, d := range result.Descriptors {
+		got[d.Name] = d
+	}
+	want := map[string]registry.Descriptor{
+		// The authored list, in the authored order: a set has no order of its own,
+		// so paul keeps the one the human wrote instead of sorting it away.
+		"dynl_spread_bps": {
+			Type:     "untyped",
+			Labels:   []string{"venue", "symbol"},
+			Producer: "hand:metrics.go:26",
+		},
+		// `labels: dynamic`: no labels from source at all. The row is not written
+		// with a set the author never stated.
+		"dynl_edge_bps": {
+			Type:     "untyped",
+			Labels:   nil,
+			Producer: "hand:metrics.go:26",
+		},
+	}
+	if len(result.Descriptors) != len(want) {
+		t.Fatalf("descriptors = %+v, want %d", result.Descriptors, len(want))
+	}
+	for name, wantDescriptor := range want {
+		d, ok := got[name]
+		if !ok {
+			t.Fatalf("no descriptor for %q (got %+v)", name, result.Descriptors)
+		}
+		if d.Producer != wantDescriptor.Producer {
+			t.Fatalf("%s producer = %q, want %q", name, d.Producer, wantDescriptor.Producer)
+		}
+		if strings.Join(d.Labels, ",") != strings.Join(wantDescriptor.Labels, ",") {
+			t.Fatalf("%s labels = %v, want %v", name, d.Labels, wantDescriptor.Labels)
+		}
+	}
+	// The deferred family is still a hand-resolved row: a reader of the committed
+	// registry can tell it from a name paul parsed, whatever the labels say.
+	if !registry.IsHandProducer(got["dynl_edge_bps"].Producer) {
+		t.Fatalf("dynl_edge_bps producer = %q, want the hand: prefix kept", got["dynl_edge_bps"].Producer)
+	}
+}
+
+// TestExtractStillRefusesALabelListAnEntryDidNotState is the rule that keeps an
+// entry honest: at the same construction, a family whose entry states no labels is
+// not excused from the label list. The exemption is per fact, not per position.
+func TestExtractStillRefusesALabelListAnEntryDidNotState(t *testing.T) {
+	fixture := filepath.Join(repoRoot(t), "testdata", dynamicLabelsFixture)
+	entries := []registry.DynamicName{
+		{File: "metrics.go", Line: dynamicLabelsLine, Family: "dynl_spread_bps", Why: "only the name is vouched for"},
+	}
+
+	_, err := goext.New().WithDynamicNames(entries).Extract(extractOptions(fixture, nil))
+	if err == nil {
+		t.Fatal("Extract() error = nil, want a refusal for the label list no entry stated")
+	}
+	var unresolved *goext.UnresolvedError
+	if !errors.As(err, &unresolved) {
+		t.Fatalf("Extract() error = %v, want an *UnresolvedError", err)
+	}
+	want := "the label list is an expression paul cannot read"
+	if len(unresolved.Items) != 1 || !strings.Contains(unresolved.Items[0].Detail, want) {
+		t.Fatalf("unresolved = %+v, want one item that says %q", unresolved.Items, want)
+	}
+}

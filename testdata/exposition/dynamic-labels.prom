@@ -1,0 +1,11 @@
+# The evidence the dynamic-labels fixture asks for: two of the three families an
+# authored profile declares are on the wire, and the third is not. The label names
+# are the ones the store reports, which is what `labels: dynamic` defers to --
+# dynl_edge_bps names its labels in a different order than any source would, so a
+# row that carries them sorted is the row the evidence stated.
+# HELP dynl_spread_bps Spread, in basis points, by instrument.
+# TYPE dynl_spread_bps gauge
+dynl_spread_bps{symbol="sim:A",venue="sim"} 4.5
+# HELP dynl_edge_bps Edge, in basis points, by side.
+# TYPE dynl_edge_bps gauge
+dynl_edge_bps{venue="sim",side="buy"} 1.25

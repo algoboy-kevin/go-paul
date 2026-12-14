@@ -12,25 +12,26 @@ import (
 // reviewer, a dashboard or a report can count one kind without parsing prose. The
 // rule each code enforces is carried separately, in Violation.Rule.
 const (
-	CodeRegistrySchema  = "registry.schema"
-	CodeAuthoredMissing = "authored.missing"
-	CodeDriftNoRow      = "drift.no-row"
-	CodeDriftAbsent     = "drift.absent"
-	CodeDeadGrowth      = "ratchet.dead-growth"
-	CodeStabilityWord   = "stability.forbidden-word"
-	CodeStabilityGroup  = "stability.shared-producer-group"
-	CodeStrictDeclared  = "strict.declared-public"
-	CodeNamingCounter   = "naming.counter-suffix"
-	CodeNamingUnit      = "naming.unit"
-	CodeBudgetLabels    = "budget.labels"
-	CodeBudgetBound     = "budget.bound"
-	CodeBudgetObserved  = "budget.observed"
-	CodeBudgetUnbounded = "budget.unbounded-label"
-	CodeStoreUnknown    = "store.not-allowed"
-	CodeStoreLocator    = "store.locator-missing"
-	CodeStatusUnknown   = "status.not-allowed"
-	CodeEnvelopeField   = "event.envelope-field"
-	CodeColumnType      = "event.column-type"
+	CodeRegistrySchema      = "registry.schema"
+	CodeAuthoredMissing     = "authored.missing"
+	CodeDriftNoRow          = "drift.no-row"
+	CodeDriftAbsent         = "drift.absent"
+	CodeDeadGrowth          = "ratchet.dead-growth"
+	CodeStabilityWord       = "stability.forbidden-word"
+	CodeStabilityGroup      = "stability.shared-producer-group"
+	CodeStrictDeclared      = "strict.declared-public"
+	CodeNamingCounter       = "naming.counter-suffix"
+	CodeNamingUnit          = "naming.unit"
+	CodeNamingUnknownLabels = "naming.unknown-labels"
+	CodeBudgetLabels        = "budget.labels"
+	CodeBudgetBound         = "budget.bound"
+	CodeBudgetObserved      = "budget.observed"
+	CodeBudgetUnbounded     = "budget.unbounded-label"
+	CodeStoreUnknown        = "store.not-allowed"
+	CodeStoreLocator        = "store.locator-missing"
+	CodeStatusUnknown       = "status.not-allowed"
+	CodeEnvelopeField       = "event.envelope-field"
+	CodeColumnType          = "event.column-type"
 )
 
 // Violation is one finding, addressed the way a reader can act on it: what is
@@ -225,6 +226,7 @@ func Run(in Input) (Report, error) {
 	c.checkEvents()
 	c.checkRules()
 	c.checkNaming()
+	c.checkDynamicLabels()
 	c.checkStrict()
 	c.applyRatchet()
 	c.sortViolations()

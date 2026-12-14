@@ -2,6 +2,29 @@
 
 All notable changes to `paul`. Versions are `MAJOR.MINOR.PATCH`.
 
+## Unreleased (0.1.0) — a dynamic name's label set: authored or evidence-decided
+
+`naming.dynamic_names` now states a label set, so a construction whose name *and* labels are built at run time can be
+catalogued. go-mm-driver's last refusal — the strategy collector at `metrics/strategy.go:106` — was exactly that shape.
+
+- An entry may carry `labels:`, and it takes two forms. A list (`labels: [symbol, venue]`) is the set the construction
+  uses, in that order, standing in for a literal paul cannot read; a label named twice, an empty name and a name that is
+  not a label name are errors that name the offending label. The literal word `labels: dynamic` says the set varies by
+  the profile that supplies the name: the declaration then contributes no labels, the *evidence* states them, and a
+  family no evidence speaks about keeps none.
+- A deferred set is never quietly an empty one. `gen` prints `N families with evidence-decided labels` beside the
+  hand-resolved count on every run, a deferred row keeps `producer: hand:file:line`, and `check` reports
+  `naming.unknown-labels` by row for a deferred family whose label set nothing established — so a gap in the evidence
+  cannot be read as a family that has no labels.
+- An entry that states no `labels` changes nothing: the declaration's own list is still the only statement of the set,
+  and a list paul cannot read still refuses with the same `file:line`. The exemption is per fact, not per position.
+- `testdata/dynamic-labels/` is the fixture (one `NewDesc` taking `p.name` and `p.labels`) with
+  `testdata/exposition/dynamic-labels.prom` as the evidence that establishes two of its three families.
+- Measured on `go-mm-driver` at `a77dd1c`, whole tree: `paul gen --lang go --root …/go-mm-driver` now writes a registry
+  — **196 rows**, **2** names resolved by hand, **1** family with evidence-decided labels. With the strategy series in
+  the exposition, the deferred family's row carries the labels the store reported (`side, symbol, venue`, verified);
+  without it the row keeps none and `check` reports it.
+
 ## Unreleased (0.1.0) — label lists held in a literal variable
 
 `paul gen` now follows the same one level of indirection for a label list that it already follows for a name: a list

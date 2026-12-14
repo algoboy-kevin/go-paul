@@ -287,3 +287,128 @@ func TestLoadPolicyNamesTheFileAndTheKeyWhenItIsMissing(t *testing.T) {
 		t.Fatalf("error = %q, want it to name the file", err)
 	}
 }
+
+// TestLoadPolicyReadsDynamicLabelSets covers the two shapes a `labels:` value may
+// take, and the third case that matters just as much: no labels key at all, which
+// leaves the declaration's own list as the only statement of the set.
+func TestLoadPolicyReadsDynamicLabelSets(t *testing.T) {
+	body := minimalRules + `naming:
+  dynamic_names:
+    - {file: metrics/strategy.go, line: 106, family: mm_gms_spread_bps, labels: [symbol, venue], why: "the profile supplies the name at run time"}
+    - {file: metrics/strategy.go, line: 106, family: mm_gms_edge_bps, labels: dynamic, why: "the profile appends its own label names"}
+    - {file: metrics/operations.go, line: 45, family: mm_exposure_usd, why: "built from a table of names"}
+`
+	policy, err := writeRules(t, body)
+	if err != nil {
+		t.Fatalf("LoadPolicy() error = %v, want nil", err)
+	}
+	if len(policy.DynamicNames) != 3 {
+		t.Fatalf("DynamicNames = %+v, want the three entries", policy.DynamicNames)
+	}
+
+	explicit := policy.DynamicNames[0].Labels
+	if !explicit.Set || explicit.Dynamic {
+		t.Fatalf("labels = %+v, want an explicit set", explicit)
+	}
+	// In order, not sorted: the author's order is the construction's order, and a
+	// loader that reordered it would hide a set that disagrees with the code.
+	if strings.Join(explicit.Names, ",") != "symbol,venue" {
+		t.Fatalf("labels = %v, want [symbol venue] in that order", explicit.Names)
+	}
+
+	deferred := policy.DynamicNames[1].Labels
+	if !deferred.Set || !deferred.Deferred() {
+		t.Fatalf("labels = %+v, want the deferred set", deferred)
+	}
+	if len(deferred.Names) != 0 {
+		t.Fatalf("labels = %v, want no names beside the word dynamic: an entry that states both is ambiguous", deferred.Names)
+	}
+
+	absent := policy.DynamicNames[2].Labels
+	if absent.Set || absent.Deferred() || len(absent.Names) != 0 {
+		t.Fatalf("labels = %+v, want no statement at all", absent)
+	}
+}
+
+// TestLoadPolicyRefusesAnAuthoredLabelListItCannotActOn holds an authored list to the
+// rule a resolved literal list is held to: a repeated label is a family Prometheus
+// cannot register, and the error names the label because that is what gets fixed.
+func TestLoadPolicyRefusesAnAuthoredLabelListItCannotActOn(t *testing.T) {
+	tests := []struct {
+		name   string
+		labels string
+		want   []string
+	}{
+		{
+			name:   "duplicate label",
+			labels: `[venue, symbol, venue]`,
+			want:   []string{`names the label "venue" twice`, "cannot register the descriptor"},
+		},
+		{
+			name:   "empty label name",
+			labels: `[symbol, ""]`,
+			want:   []string{"empty label", "in order"},
+		},
+		{
+			name:   "not a label name",
+			labels: `[symbol, "venue side"]`,
+			want:   []string{`"venue side"`, "which is not a label name"},
+		},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			body := minimalRules + `naming:
+  dynamic_names:
+    - {file: metrics.go, line: 45, family: mm_exposure_usd, labels: ` + test.labels + `, why: "table"}
+`
+			_, err := writeRules(t, body)
+			if err == nil {
+				t.Fatalf("LoadPolicy() error = nil, want a refusal for labels: %s", test.labels)
+			}
+			for _, want := range test.want {
+				if !strings.Contains(err.Error(), want) {
+					t.Fatalf("error = %q, want it to contain %q", err, want)
+				}
+			}
+		})
+	}
+}
+
+// TestLoadPolicyRefusesALabelsValueThatIsNeitherAListNorTheWord pins the guard that
+// keeps a deferred set from being read as an empty one: a scalar that is not the
+// word `dynamic` is a typo, not a statement.
+func TestLoadPolicyRefusesALabelsValueThatIsNeitherAListNorTheWord(t *testing.T) {
+	scalars := []string{`"dynamik"`, `123`, `true`}
+	for _, value := range scalars {
+		body := minimalRules + `naming:
+  dynamic_names:
+    - {file: metrics.go, line: 45, family: mm_exposure_usd, labels: ` + value + `, why: "table"}
+`
+		_, err := writeRules(t, body)
+		if err == nil {
+			t.Fatalf("LoadPolicy() error = nil for labels: %s, want a refusal", value)
+		}
+		if !strings.Contains(err.Error(), "labels:") {
+			t.Fatalf("error = %q, want it to name the key for labels: %s", err, value)
+		}
+	}
+
+	// A mapping is the third shape a YAML reader could accept by accident:
+	// labels: {names: [...]} is not a statement this file makes.
+	body := minimalRules + `naming:
+  dynamic_names:
+    - file: metrics.go
+      line: 45
+      family: mm_exposure_usd
+      labels:
+        names: [symbol]
+      why: "table"
+`
+	_, err := writeRules(t, body)
+	if err == nil {
+		t.Fatal("LoadPolicy() error = nil for a labels mapping, want a refusal")
+	}
+	if !strings.Contains(err.Error(), "labels:") {
+		t.Fatalf("error = %q, want it to name the key", err)
+	}
+}

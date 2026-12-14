@@ -454,19 +454,19 @@ func (s *scanner) newMetric(call *ast.CallExpr, kind string, declared *map[strin
 		return
 	}
 
-	var labels []string
+	sets := make([][]string, len(fields.names))
 	if isVec {
 		if len(call.Args) < 2 {
 			s.addUnresolved(call, kind+" declares no label list")
 			return
 		}
-		labels, ok = s.labelList(call.Args[1])
+		sets, ok = s.labelSets(call.Args[1], fields.names)
 		if !ok {
 			return
 		}
 	}
-	for _, name := range fields.names {
-		s.record(declared, call.Pos(), name, typ, fields.unit, labels, fields.hand)
+	for i, name := range fields.names {
+		s.record(declared, call.Pos(), name.family, typ, fields.unit, sets[i], fields.hand)
 	}
 }
 
@@ -482,16 +482,27 @@ func (s *scanner) newDesc(call *ast.CallExpr, declared *map[string]declaration) 
 	if !ok {
 		return
 	}
-	labels, ok := s.labelList(call.Args[2])
+	sets, ok := s.labelSets(call.Args[2], names)
 	if !ok {
 		return
 	}
 	// A descriptor carries a name but no type. Prometheus's own default for a
 	// family without a # TYPE line is untyped, and guessing counter or gauge from
 	// the name would be exactly the inference this tool forbids.
-	for _, name := range names {
-		s.record(declared, call.Pos(), name, "untyped", "", labels, hand)
+	for i, name := range names {
+		s.record(declared, call.Pos(), name.family, "untyped", "", sets[i], hand)
 	}
+}
+
+// declaredName is one metric family a declaration builds, and the allowlist entry
+// that named it when paul could not read the name itself.
+type declaredName struct {
+	family string
+
+	// entry is the naming.dynamic_names entry that named this family, nil when
+	// paul read the name from the source. A nil entry means the label set is the
+	// one the declaration states, because nothing else has been vouched for.
+	entry *registry.DynamicName
 }
 
 // names resolves the metric-name expression of one declaration to the families it
@@ -503,11 +514,11 @@ func (s *scanner) newDesc(call *ast.CallExpr, declared *map[string]declaration) 
 // say they were resolved by hand. One position may carry several families: a loop
 // over a table of names builds them all at one construction, and paul does not
 // guess which iteration runs.
-func (s *scanner) names(expr ast.Expr, namespace, subsystem, detail string) (families []string, hand, ok bool) {
+func (s *scanner) names(expr ast.Expr, namespace, subsystem, detail string) (families []declaredName, hand, ok bool) {
 	if values, resolved := s.expand(expr); resolved {
-		families = make([]string, 0, len(values))
+		families = make([]declaredName, 0, len(values))
 		for _, value := range values {
-			families = append(families, qualify(value, namespace, subsystem))
+			families = append(families, declaredName{family: qualify(value, namespace, subsystem)})
 		}
 		return families, false, true
 	}
@@ -523,7 +534,8 @@ func (s *scanner) names(expr ast.Expr, namespace, subsystem, detail string) (fam
 	// declaration really applies is a mistake worth stopping for, not a row to
 	// guess about.
 	prefix := qualify("", namespace, subsystem)
-	for _, entry := range entries {
+	for i := range entries {
+		entry := &entries[i]
 		if prefix != "" && !strings.HasPrefix(entry.Family, prefix) {
 			s.dynamic.refuse(DynamicNameProblem{
 				Position: position,
@@ -533,14 +545,14 @@ func (s *scanner) names(expr ast.Expr, namespace, subsystem, detail string) (fam
 			})
 			return nil, false, false
 		}
-		families = append(families, entry.Family)
+		families = append(families, declaredName{family: entry.Family, entry: entry})
 	}
 	return families, true, true
 }
 
 // metricOptions is what one options struct literal says about a declaration.
 type metricOptions struct {
-	names     []string
+	names     []declaredName
 	hand      bool
 	namespace string
 	subsystem string
@@ -615,6 +627,47 @@ func qualify(name, namespace, subsystem string) string {
 		full = namespace + "_" + full
 	}
 	return full
+}
+
+// labelSets returns the label set of every family one declaration builds.
+//
+// The set comes from the declaration — a literal, nil, or a variable holding one
+// of those — unless the allowlist entry that named that family states it. Two
+// authored forms are honoured, and they mean different things:
+//
+//   - an explicit list is the set the construction uses, in order, so it stands in
+//     for a literal paul could not read;
+//   - `labels: dynamic` says the set varies by the profile that supplies the name.
+//     The declaration then contributes no labels at all, and the evidence states
+//     them; a deferred set is never quietly an empty one.
+//
+// The declaration's own list is read at most once, and only when at least one
+// family still needs it: a run that reads it for a family whose entry stated the
+// set would refuse a list nobody asked it to read.
+func (s *scanner) labelSets(expr ast.Expr, names []declaredName) ([][]string, bool) {
+	sets := make([][]string, 0, len(names))
+	var source []string
+	read, ok := false, false
+	for _, name := range names {
+		if name.entry != nil && name.entry.Labels.Set {
+			if name.entry.Labels.Deferred() {
+				sets = append(sets, nil)
+				continue
+			}
+			// Copied: the row must not alias the policy the caller handed in,
+			// for the same reason WithDynamicNames copies its slice.
+			sets = append(sets, append([]string(nil), name.entry.Labels.Names...))
+			continue
+		}
+		if !read {
+			read = true
+			if source, ok = s.labelList(expr); !ok {
+				return nil, false
+			}
+		}
+		sets = append(sets, source)
+	}
+	return sets, true
 }
 
 // labelList reads a []string{...} label list, nil for no labels, or a variable

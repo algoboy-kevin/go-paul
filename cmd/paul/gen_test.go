@@ -762,3 +762,111 @@ func TestGenSaysWhenALanguageBlindRunCannotUseTheAllowlist(t *testing.T) {
 		}
 	}
 }
+
+// dynamicLabelsEntries is the allowlist an operator writes for
+// testdata/dynamic-labels: one family whose set a human vouched for, one whose set
+// the profile supplies (so the evidence states it), and one nobody has written down
+// yet.
+const dynamicLabelsEntries = `  dynamic_names:
+    - {file: metrics.go, line: 26, family: dynl_spread_bps, labels: [symbol, venue], why: "the profile supplies the name at run time"}
+    - {file: metrics.go, line: 26, family: dynl_edge_bps, labels: dynamic, why: "the profile appends its own label names"}
+    - {file: metrics.go, line: 26, family: dynl_orphan_bps, labels: dynamic, why: "the profile appends its own label names"}
+`
+
+// TestGenDefersALabelSetToTheEvidence is the feature end to end on a declaration
+// whose name AND label list are built at run time: the run proceeds, the count line
+// says how many families are waiting for evidence to state their labels, a family
+// the evidence shows carries the labels the store reported, and a family it does not
+// show keeps none — which check then reports by name instead of letting a reader
+// mistake it for a family with no labels.
+func TestGenDefersALabelSetToTheEvidence(t *testing.T) {
+	root := repoRoot(t)
+	dir := t.TempDir()
+	registryPath := filepath.Join(dir, "registry.json")
+	rulesPath := rulesWithDynamicNames(t, dynamicLabelsEntries)
+
+	stdout, err := run(t, "gen",
+		"--root", filepath.Join(root, "testdata", "dynamic-labels"),
+		"--evidence", "prometheus="+filepath.Join(root, "testdata", "exposition", "dynamic-labels.prom"),
+		"--registry", registryPath,
+		"--schema", filepath.Join(root, ".paul", "schema", "registry.schema.json"),
+		"--rules", rulesPath,
+		"--git-sha", testCommit,
+		"--verdict-as-of", testAsOf,
+	)
+	if err != nil {
+		t.Fatalf("gen error = %v, want the run to catalogue a tree whose names and label lists are both run-time\n%s", err, stdout)
+	}
+	for _, want := range []string{
+		"3 names resolved by hand",
+		"2 families with evidence-decided labels",
+	} {
+		if !strings.Contains(stdout, want) {
+			t.Fatalf("stdout = %q, want it to contain %q", stdout, want)
+		}
+	}
+
+	reg, err := registry.Load(registryPath)
+	if err != nil {
+		t.Fatalf("load the registry: %v", err)
+	}
+	cases := []struct {
+		name    string
+		labels  []string
+		verdict registry.Verdict
+	}{
+		// The authored list, and the evidence agrees with it: the row carries the
+		// set a human vouched for.
+		{name: "dynl_spread_bps", labels: []string{"symbol", "venue"}, verdict: registry.VerdictVerified},
+		// Deferred, and the evidence stated it — in the order the store reported,
+		// canonicalised the way every generated label set is.
+		{name: "dynl_edge_bps", labels: []string{"side", "venue"}, verdict: registry.VerdictVerified},
+		// Deferred with nothing to state it: no labels, and the verdict says
+		// nobody saw the family.
+		{name: "dynl_orphan_bps", labels: nil, verdict: registry.VerdictMissing},
+	}
+	for _, tc := range cases {
+		row, ok := reg.Rows[tc.name]
+		if !ok {
+			t.Fatalf("registry has no row for %q (rows: %d)", tc.name, len(reg.Rows))
+		}
+		if row.Producer != "hand:metrics.go:26" {
+			t.Fatalf("%s producer = %q, want hand:metrics.go:26", tc.name, row.Producer)
+		}
+		if len(row.Sources) != 1 {
+			t.Fatalf("%s sources = %+v, want one", tc.name, row.Sources)
+		}
+		source := row.Sources[0]
+		if strings.Join(source.Labels, ",") != strings.Join(tc.labels, ",") {
+			t.Fatalf("%s labels = %v, want %v", tc.name, source.Labels, tc.labels)
+		}
+		if source.Verdict != tc.verdict {
+			t.Fatalf("%s verdict = %q, want %q", tc.name, source.Verdict, tc.verdict)
+		}
+	}
+
+	// check reports the family nobody could state, and only that one: a label set
+	// the evidence established is not a gap, whatever the entry deferred.
+	checked, checkErr := run(t, "check",
+		"--registry", registryPath,
+		"--schema", filepath.Join(root, ".paul", "schema", "registry.schema.json"),
+		"--rules", rulesPath,
+		"--root", filepath.Join(root, "testdata", "dynamic-labels"),
+	)
+	if checkErr == nil {
+		t.Fatalf("check error = nil, want a failure for the family whose labels nobody established\n%s", checked)
+	}
+	for _, want := range []string{
+		"naming.unknown-labels  row dynl_orphan_bps",
+		"nobody could establish what this family's labels are",
+	} {
+		if !strings.Contains(checkErr.Error()+checked, want) {
+			t.Fatalf("check output = %q (err %v), want it to contain %q", checked, checkErr, want)
+		}
+	}
+	for _, unwanted := range []string{"row dynl_spread_bps", "row dynl_edge_bps"} {
+		if strings.Contains(checkErr.Error()+checked, "naming.unknown-labels  "+unwanted) {
+			t.Fatalf("check output = %q, want %q reported as established", checked, unwanted)
+		}
+	}
+}
