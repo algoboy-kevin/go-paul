@@ -23,6 +23,31 @@ import (
 // start.
 var errNotConformant = errors.New("check: the estate does not conform")
 
+// printError writes err the way the command tree writes an error — the tree's
+// prefix, one line, on stderr — and hands the error back unchanged so the caller
+// can still classify and return it.
+//
+// check silences cobra's printer because its verdict is an error too and must not
+// be printed over the report (errNotConformant). The price of that silence is that
+// no layer above prints anything for check either, so the command prints every
+// error it means to be read: the ones runCheck returns, the flag cobra cannot
+// parse and the argument it does not take. One printer for all three is what keeps
+// the message from appearing twice.
+func printError(cmd *cobra.Command, err error) error {
+	if err != nil {
+		fmt.Fprintf(cmd.ErrOrStderr(), "%s %v\n", cmd.ErrPrefix(), err)
+	}
+	return err
+}
+
+// noCheckArgs is noArgs for a command that silences cobra's printer: a positional
+// argument check does not take is raised after flag parsing and before RunE, so
+// nothing in RunE can report it and cobra would stay silent. It prints the refusal
+// and returns it classified as the usage error it is.
+func noCheckArgs(cmd *cobra.Command, args []string) error {
+	return printError(cmd, noArgs(cmd, args))
+}
+
 // checkOptions is everything one `paul check` run reads from the command line.
 type checkOptions struct {
 	lang             string
@@ -93,20 +118,35 @@ also fails a public row whose primary home nobody has verified.
 check writes nothing, fixes nothing, and never calls a row absent from a partial
 view: an evidence-only view cannot see a data point that has not observed yet, so
 its silence proves nothing (R5.4).`,
-		Args: noArgs,
-		// The verdict is the exit code and the report is the answer, so the command
-		// prints an error itself instead of letting the tree print a second copy of
-		// "does not conform" over the report it just wrote. A run that could not
-		// start still says why.
+		Args: noCheckArgs,
+		// The verdict is the exit code and the report is the answer, so the
+		// command silences cobra's printer and says what went wrong itself: a
+		// second "does not conform" over the report would be noise. That silence
+		// is per command and covers every error the command raises, including the
+		// flag and the argument cobra rejects before RunE, so those two are
+		// printed by the command's own flag error func and Args validator (see
+		// printError) and a run that could not start still says why.
 		SilenceErrors: true,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			err := runCheck(cmd.OutOrStdout(), opts)
-			if err != nil && !errors.Is(err, errNotConformant) {
-				fmt.Fprintf(cmd.ErrOrStderr(), "Error: %v\n", err)
+			switch {
+			case err == nil, errors.Is(err, errNotConformant):
+				// A verdict is not a malfunction: the code carries it and the
+				// findings are on the report already.
+				return err
+			default:
+				return printError(cmd, err)
 			}
-			return err
 		},
 	}
+
+	// A flag cobra cannot parse is raised before RunE, so it never reaches the
+	// printing in RunE: the command's flag error func prints it instead of
+	// inheriting the root's, which is silent here by design. It is the same
+	// class as the root's — a bad flag is a usage error, never a verdict.
+	cmd.SetFlagErrorFunc(func(cmd *cobra.Command, err error) error {
+		return printError(cmd, asUsageError(err))
+	})
 
 	flags := cmd.Flags()
 	flags.StringVar(&opts.lang, "lang", "go", "extractor that reads declarations: go or scrape (scrape reads only the evidence, which makes the run a partial view)")

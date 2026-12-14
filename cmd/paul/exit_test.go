@@ -31,9 +31,8 @@ func TestExitCodesAreTheContractTheRootHelpStates(t *testing.T) {
 		args []string
 		want int
 		// wantText is what the run must say about itself, so a code is never
-		// pinned for a run that explained nothing. An empty wantText is a case
-		// whose silence is deliberate and reported (see the check command's
-		// SilenceErrors).
+		// pinned for a run that explained nothing: every case names the message
+		// the operator reads. A case that cannot name one fails the table below.
 		wantText string
 	}{
 		{
@@ -91,13 +90,13 @@ func TestExitCodesAreTheContractTheRootHelpStates(t *testing.T) {
 			wantText: "run paul gen first",
 		},
 		{
-			// check prints its own error and keeps cobra from printing a second
-			// copy over the report, so a flag cobra rejects before RunE is silent
-			// here: the code carries the class. Reported as a rough edge, not
-			// changed (the card keeps SilenceErrors as it is).
-			name: "an unknown flag is 2",
-			args: []string{"check", "--bogus"},
-			want: exitUsage,
+			// check silences cobra's printer (its verdict is an error too), so
+			// the command prints the flag cobra rejects before RunE itself. The
+			// message is cobra's, the code is still the class: issue #31.
+			name:     "an unknown flag is 2",
+			args:     []string{"check", "--bogus"},
+			want:     exitUsage,
+			wantText: "Error: unknown flag: --bogus",
 		},
 		{
 			name:     "a malformed --envelope is 2",
@@ -112,9 +111,10 @@ func TestExitCodesAreTheContractTheRootHelpStates(t *testing.T) {
 			wantText: `unknown command "bogus-command"`,
 		},
 		{
-			name: "a positional argument to a verb is 2",
-			args: []string{"check", "extra"},
-			want: exitUsage,
+			name:     "a positional argument to a verb is 2",
+			args:     []string{"check", "extra"},
+			want:     exitUsage,
+			wantText: `Error: unknown command "extra" for "paul check"`,
 		},
 		{
 			name:     "version is 0",
@@ -132,14 +132,15 @@ func TestExitCodesAreTheContractTheRootHelpStates(t *testing.T) {
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
+			if tc.wantText == "" {
+				t.Fatalf("case %q pins exit code %d without naming what the run says: a code nobody explained is not evidence", tc.name, tc.want)
+			}
 			code, stdout, stderr := exitRun(tc.args)
 			if code != tc.want {
 				t.Fatalf("exit code = %d, want %d (args %v)\nstdout:\n%s\nstderr:\n%s", code, tc.want, tc.args, stdout, stderr)
 			}
-			if tc.wantText != "" {
-				if combined := stdout + stderr; !strings.Contains(combined, tc.wantText) {
-					t.Fatalf("output does not contain %q:\nstdout:\n%s\nstderr:\n%s", tc.wantText, stdout, stderr)
-				}
+			if combined := stdout + stderr; !strings.Contains(combined, tc.wantText) {
+				t.Fatalf("output does not contain %q:\nstdout:\n%s\nstderr:\n%s", tc.wantText, stdout, stderr)
 			}
 		})
 	}
