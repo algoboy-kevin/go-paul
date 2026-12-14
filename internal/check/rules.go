@@ -78,9 +78,14 @@ type NamingRules struct {
 	// resolve statically: each vouches for one construction and names the family
 	// it builds, and gen writes those rows with `producer: hand:file:line`. They
 	// are declared here so the strict loader accepts the key and registry
-	// validates each entry; the checker itself does not act on them, because
-	// whether an entry still matches its code is a question only a source read
-	// can answer.
+	// validates each entry.
+	//
+	// The checker acts on exactly one thing in them: an entry whose label set is
+	// `dynamic` hands those labels to the evidence, and whether anything ever
+	// stated them is a question the committed registry (and this run's evidence)
+	// can answer — that is naming.unknown-labels. Whether the entry still matches
+	// its code is not answerable here: only a source read can say that, and gen
+	// is the reader.
 	DynamicNames []registry.DynamicName `yaml:"dynamic_names"`
 }
 

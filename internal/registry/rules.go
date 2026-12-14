@@ -87,10 +87,83 @@ type DynamicName struct {
 	// written and never prefixes it.
 	Family string `yaml:"family"`
 
+	// Labels is the label set this family carries, when the author knows it.
+	// Without it the labels are the ones the declaration states, and a
+	// declaration whose list paul cannot read still refuses — an entry that
+	// vouches for a name vouches for nothing else.
+	//
+	// Two values are accepted: the exact list, in order, when a human can state
+	// the set and wants the row to carry it; and the literal word `dynamic`,
+	// when the set varies by the profile that supplies the name at run time. A
+	// deferred set is never an empty set: gen counts it and the evidence states
+	// it, or check reports that nobody could.
+	Labels DynamicLabels `yaml:"labels"`
+
 	// Why is the one-line justification: why this name cannot be read statically.
 	// Without it the exemption is a comment nobody can review.
 	Why string `yaml:"why"`
 }
+
+// LabelSetDynamic is the one word a `labels:` value may be when the author cannot
+// state the set: `labels: dynamic` says the label names come from the profile that
+// supplies the family name, so only an evidence observation can report them.
+const LabelSetDynamic = "dynamic"
+
+// DynamicLabels is one entry's `labels:` value: the label set the construction
+// uses, or the word `dynamic` saying that only evidence can state it.
+//
+// It is not a []string with a special value, because `dynamic` silently read as an
+// empty set is exactly the failure this field exists to prevent: a family whose
+// labels nobody established would look like a family that has none.
+type DynamicLabels struct {
+	// Names is the exact label set, in the order the construction uses it. It is
+	// empty when the author states none.
+	Names []string
+
+	// Dynamic is true for the literal word `dynamic`: the set varies at run time.
+	Dynamic bool
+
+	// Set is true when the entry carries a labels key at all. False means the
+	// labels are the ones the declaration states, which is the PD-11 rule.
+	Set bool
+}
+
+// UnmarshalYAML reads either a sequence of label names or the word `dynamic`.
+// Everything else is an error: a typo here would otherwise become a silently
+// empty label set.
+func (l *DynamicLabels) UnmarshalYAML(node *yaml.Node) error {
+	switch node.Kind {
+	case yaml.ScalarNode:
+		if node.Tag == "!!null" {
+			// `labels:` with nothing after it states nothing, and stating
+			// nothing is what having no labels key already means.
+			return nil
+		}
+		var word string
+		if err := node.Decode(&word); err != nil {
+			return fmt.Errorf("line %d: labels: %w", node.Line, err)
+		}
+		if strings.TrimSpace(word) != LabelSetDynamic {
+			return fmt.Errorf("line %d: labels: %q is neither a label list nor %q: write the exact names, as in labels: [symbol, venue], or the word %s when the profile that supplies the name supplies the label names too",
+				node.Line, word, LabelSetDynamic, LabelSetDynamic)
+		}
+		l.Dynamic = true
+		l.Set = true
+		return nil
+	case yaml.SequenceNode:
+		var names []string
+		if err := node.Decode(&names); err != nil {
+			return fmt.Errorf("line %d: labels: %w: write the label names as strings", node.Line, err)
+		}
+		l.Names = names
+		l.Set = true
+		return nil
+	}
+	return fmt.Errorf("line %d: labels: is neither a label list nor %q", node.Line, LabelSetDynamic)
+}
+
+// Deferred reports whether the entry hands the label set to the evidence.
+func (l DynamicLabels) Deferred() bool { return l.Dynamic }
 
 // Position renders the entry the way a producer does: `file:line`.
 func (d DynamicName) Position() string {
@@ -218,12 +291,43 @@ func validateDynamicNames(path string, entries []DynamicName) error {
 		if strings.TrimSpace(entry.Why) == "" {
 			return fmt.Errorf("registry: %s: %s: why is empty: one line saying why this name cannot be read statically, or the exemption is a comment nobody can review", path, where)
 		}
+		if entry.Labels.Set && !entry.Labels.Dynamic {
+			if err := validateAuthoredLabels(path, where, entry.Labels.Names); err != nil {
+				return err
+			}
+		}
 
 		key := filepath.ToSlash(filepath.Clean(entry.File)) + fmt.Sprintf(":%d %s", entry.Line, entry.Family)
 		if first, duplicate := seen[key]; duplicate {
 			return fmt.Errorf("registry: %s: %s: naming.dynamic_names[%d] already lists this family at this position: one family needs one entry", path, where, first)
 		}
 		seen[key] = i
+	}
+	return nil
+}
+
+// labelName is what a Prometheus label name may be, so an authored label list
+// cannot name a label no scrape could ever show.
+var labelName = regexp.MustCompile(`^[a-zA-Z_][a-zA-Z0-9_]*$`)
+
+// validateAuthoredLabels holds an authored label list to the rule a resolved
+// literal list is held to: Prometheus rejects a descriptor whose variable labels
+// repeat, so a list that names one twice describes a family no scrape can show,
+// and the error names the label because the fix is the list's content.
+func validateAuthoredLabels(path, where string, labels []string) error {
+	seen := make(map[string]bool, len(labels))
+	for _, label := range labels {
+		name := strings.TrimSpace(label)
+		if name == "" {
+			return fmt.Errorf("registry: %s: %s: labels names an empty label: write the label names the construction uses, in order (symbol, venue)", path, where)
+		}
+		if !labelName.MatchString(name) {
+			return fmt.Errorf("registry: %s: %s: labels names %q, which is not a label name: use letters, digits and underscores, starting with a letter or an underscore (symbol, venue)", path, where, name)
+		}
+		if seen[name] {
+			return fmt.Errorf("registry: %s: %s: labels names the label %q twice, so Prometheus cannot register the descriptor: state the set once, in order", path, where, name)
+		}
+		seen[name] = true
 	}
 	return nil
 }

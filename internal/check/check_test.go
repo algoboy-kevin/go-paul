@@ -584,6 +584,46 @@ func TestRun(t *testing.T) {
 			},
 			notices: []string{"stale"},
 		},
+		{
+			name: "naming: a label set the author deferred to the evidence is reported when nothing established it",
+			setup: func() registry.Registry {
+				return withDeferredRow(baseRegistry(), nil, registry.VerdictMissing)
+			},
+			rules: rulesWithDeferredLabels,
+			want:  []finding{{CodeNamingUnknownLabels, "dyn_strategy_bps", "dyn_strategy_bps"}},
+		},
+		{
+			name: "naming: a label set the evidence stated satisfies the deferral",
+			setup: func() registry.Registry {
+				return withDeferredRow(baseRegistry(), []string{"side", "venue"}, registry.VerdictVerified)
+			},
+			rules: rulesWithDeferredLabels,
+		},
+		{
+			name: "naming: a family the evidence showed with no variable labels is established, not missing",
+			setup: func() registry.Registry {
+				return withDeferredRow(baseRegistry(), nil, registry.VerdictVerified)
+			},
+			rules: rulesWithDeferredLabels,
+		},
+		{
+			name: "naming: this run's evidence decides the deferral, not the registry's record",
+			setup: func() registry.Registry {
+				reg := withDeferredRow(baseRegistry(), nil, registry.VerdictVerified)
+				// proposed: the row's absence from this run's evidence is a
+				// label question here, not a dead data point.
+				row := reg.Rows["dyn_strategy_bps"]
+				row.Status = registry.StatusProposed
+				reg.Rows["dyn_strategy_bps"] = row
+				return reg
+			},
+			rules: rulesWithDeferredLabels,
+			mutate: func(in *Input) {
+				in.Drift = true
+				in.Observations = []registry.Observation{{Store: registry.StorePrometheus, Family: "orders_total", Series: 2}}
+			},
+			want: []finding{{CodeNamingUnknownLabels, "dyn_strategy_bps", "dyn_strategy_bps"}},
+		},
 	}
 
 	for _, tc := range cases {
@@ -620,6 +660,43 @@ func TestRun(t *testing.T) {
 			}
 		})
 	}
+}
+
+// rulesWithDeferredLabels is the fixture rule set plus one naming.dynamic_names
+// entry whose label set the author handed to the evidence: the shape this check is
+// about.
+func rulesWithDeferredLabels(t *testing.T) Rules {
+	t.Helper()
+	return rulesEdited(t, "  allow_dimensionless: true\n",
+		"  allow_dimensionless: true\n"+
+			"  dynamic_names:\n"+
+			"    - {file: metrics/strategy.go, line: 106, family: dyn_strategy_bps, labels: dynamic, why: \"the profile supplies the label names\"}\n")
+}
+
+// withDeferredRow adds the row those rules speak about: a series whose label set is
+// whatever the case says, and the verdict the case says, so the finding turns on the
+// labels rather than on anything else.
+func withDeferredRow(reg registry.Registry, labels []string, verdict registry.Verdict) registry.Registry {
+	row := verifiedSeries("strategy", "experimental")
+	row.Producer = "hand:metrics/strategy.go:106"
+	row.Unit = "ratio"
+	source := row.Sources[0]
+	// A gauge, so the finding is about the labels and not about the counter
+	// suffix the fixture name does not carry.
+	source.Type = "gauge"
+	source.Labels = labels
+	source.Verdict = verdict
+	if verdict != registry.VerdictVerified {
+		// proposed: a row nobody has adopted yet is reported by R1.3, not as a
+		// dead data point, so the label set is the only thing this case tests.
+		row.Status = registry.StatusProposed
+		source.EvidenceRunID = ""
+		source.VerdictAsOf = ""
+		source.SeriesObserved = intp(0)
+	}
+	row.Sources = []registry.Source{source}
+	reg.Rows["dyn_strategy_bps"] = row
+	return reg
 }
 
 // declaredFactWith is declaredFact with the level and the module set by the case.

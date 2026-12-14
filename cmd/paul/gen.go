@@ -260,6 +260,11 @@ func runGen(out io.Writer, opts genOptions) error {
 	// paul did not read is a row a human vouched for, and a list that grows
 	// without a number beside it is a list nobody reviews.
 	fmt.Fprintf(out, "gen: %d names resolved by hand (naming.dynamic_names in %s)\n", handResolved(result.Descriptors), rulesPath)
+	// A label set the author deferred to the evidence is printed for the same
+	// reason: `labels: dynamic` is not an empty set, and a reader of this output
+	// has to be able to see how many rows are waiting for evidence to state
+	// theirs.
+	fmt.Fprintf(out, "gen: %d families with evidence-decided labels (naming.dynamic_names in %s)\n", deferredLabelFamilies(policy.DynamicNames), rulesPath)
 	printEvidence(out, readings)
 	printUnclaimed(out, routed.Unclaimed)
 	printInventory(out, next)
@@ -286,6 +291,22 @@ func handResolved(descriptors []registry.Descriptor) int {
 		}
 	}
 	return count
+}
+
+// deferredLabelFamilies counts the authored families whose label set the author
+// handed to the evidence (`labels: dynamic`).
+//
+// It counts families rather than entries: the same family listed at two positions
+// is one row waiting for one label set, and the number is a reader's estimate of how
+// much of the registry is still waiting to be told what it carries.
+func deferredLabelFamilies(entries []registry.DynamicName) int {
+	families := make(map[string]bool, len(entries))
+	for _, entry := range entries {
+		if entry.Labels.Deferred() {
+			families[entry.Family] = true
+		}
+	}
+	return len(families)
 }
 
 // evidenceRequest is one --evidence flag, split into the key the operator wrote
