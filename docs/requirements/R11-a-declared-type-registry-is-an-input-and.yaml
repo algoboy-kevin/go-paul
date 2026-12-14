@@ -11,28 +11,34 @@ blocked: false
 criteria:
   - id: R11.1
     text: "Given a declared type registry supplied with --type-registry and require_declared_type true, when check returns its verdict, then the not-enforced notice is absent and every fact row's schema is matched against the registry."
-    state: not_run
-    evidence_level: none
+    state: passed
+    evidence: '"if strings.Contains(stdout, "not enforced in v0.1.0") {" -- cmd/paul/check_types_test.go:44'
+    evidence_level: integration
   - id: R11.2
     text: "Given a fact row whose schema is absent from the supplied type registry, when check returns its verdict, then it fails with event.undeclared-type naming the row and the schema."
-    state: not_run
-    evidence_level: none
+    state: passed
+    evidence: '""FAIL  event.undeclared-type  row job_runs  subject svc.job_runs.v0"," -- cmd/paul/check_types_test.go:91'
+    evidence_level: integration
   - id: R11.3
     text: "Given a fact row whose declared column is not among the columns its type registry entry declares, when check returns its verdict, then it fails with event.column-undeclared naming the row, the column and the type schema."
-    state: not_run
-    evidence_level: none
+    state: passed
+    evidence: '""FAIL  event.column-undeclared  row job_runs  subject tenant"," -- cmd/paul/check_types_test.go:99'
+    evidence_level: integration
   - id: R11.4
     text: "Given a fact row whose declared ev enum differs from its type registry entry's ev enum, when check returns its verdict, then it fails with event.ev-mismatch naming both sets."
-    state: not_run
-    evidence_level: none
+    state: passed
+    evidence: '""FAIL  event.ev-mismatch  row job_runs  subject svc.job_runs.v1"," -- cmd/paul/check_types_test.go:107'
+    evidence_level: integration
   - id: R11.5
     text: "Given a fact row with no authored schema while a type registry is supplied and require_declared_type is true, when check returns its verdict, then it fails with event.schema-missing naming the row and the fix."
-    state: not_run
-    evidence_level: none
+    state: passed
+    evidence: '""FAIL  event.schema-missing  row job_runs"," -- cmd/paul/check_types_test.go:83'
+    evidence_level: integration
   - id: R11.6
     text: "Given no --type-registry is supplied, when check returns its verdict, then the 0.1.0 notice is emitted unchanged and no type-registry finding is raised."
-    state: not_run
-    evidence_level: none
+    state: passed
+    evidence: '"for _, unwanted := range []string{"event.schema-missing", "event.undeclared-type", "event.column-undeclared", "event.ev-mismatch"} {" -- cmd/paul/check_types_test.go:184'
+    evidence_level: integration
 body: |
   ## Statement
 
