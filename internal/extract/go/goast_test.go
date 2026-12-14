@@ -224,6 +224,171 @@ func TestExtractFailsLoudlyOnWhatItCannotResolve(t *testing.T) {
 			t.Fatalf("Extract() error = %q, want it to contain %q", text, want)
 		}
 	}
+	// The remedy is the one that works. Before naming.dynamic_names existed the
+	// message promised that declaring the row by hand in the registry would help,
+	// which it cannot: gen fails before it reads the registry. A message that
+	// names a dead end is worse than no message, because an operator follows it.
+	for _, want := range []string{"naming.dynamic_names", ".paul/rules.yaml"} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("Extract() error = %q, want the fix to name %q", text, want)
+		}
+	}
+	if strings.Contains(text, "declare the row by hand in the registry") {
+		t.Fatalf("Extract() error = %q, still promises the registry hand-declaration that cannot work", text)
+	}
+}
+
+// dynamicFixture is the tree whose two families are assembled at run time, with the
+// positions an operator copies out of the unresolved error.
+const dynamicFixture = "dynamic"
+
+// handNames are the entries a human writes for the whole dynamic fixture: two
+// families at one construction (a loop over a table of names) and one under a
+// static namespace.
+func handNames() []registry.DynamicName {
+	return []registry.DynamicName{
+		{File: "metrics.go", Line: 34, Family: "dyn_queued", Why: "the name comes from the helps table"},
+		{File: "metrics.go", Line: 34, Family: "dyn_dropped", Why: "the name comes from the helps table"},
+		{File: "metrics.go", Line: 43, Family: "dyn_exposure_usd", Why: "the suffix is chosen at run time"},
+	}
+}
+
+// TestExtractResolvesListedNamesByHand is the exemption: a listed construction
+// contributes the families the human wrote, and its rows say so, while every name
+// paul could read keeps the producer it had.
+func TestExtractResolvesListedNamesByHand(t *testing.T) {
+	fixture := filepath.Join(repoRoot(t), "testdata", dynamicFixture)
+	mustLine(t, filepath.Join(fixture, "metrics.go"), 34, `prometheus.NewDesc("dyn_"+name`)
+	mustLine(t, filepath.Join(fixture, "metrics.go"), 43, `fmt.Sprintf("dyn_%s_usd"`)
+
+	result, err := goext.New().WithDynamicNames(handNames()).Extract(extractOptions(fixture, nil))
+	if err != nil {
+		t.Fatalf("Extract() error = %v, want nil with every position listed", err)
+	}
+
+	want := map[string]registry.Descriptor{
+		// The static declaration is untouched: an allowlist changes only what paul
+		// could not read.
+		"dyn_requests_total": {Type: "counter", Producer: "metrics.go:15"},
+		// One construction, two families: each name is a row, and each points at
+		// the construction with the prefix that says a human vouched for it.
+		"dyn_queued":  {Type: "untyped", Labels: []string{"route"}, Producer: "hand:metrics.go:34"},
+		"dyn_dropped": {Type: "untyped", Labels: []string{"route"}, Producer: "hand:metrics.go:34"},
+		// The type and the labels are read from the declaration; only the name was
+		// unreadable, so only the name is exempt.
+		"dyn_exposure_usd": {Type: "gauge", Labels: []string{"route"}, Producer: "hand:metrics.go:41"},
+	}
+	if len(result.Descriptors) != len(want) {
+		t.Fatalf("descriptors = %+v, want %d", result.Descriptors, len(want))
+	}
+	hand := 0
+	for _, d := range result.Descriptors {
+		wantDescriptor, ok := want[d.Name]
+		if !ok {
+			t.Fatalf("unexpected descriptor %q", d.Name)
+		}
+		if d.Producer != wantDescriptor.Producer {
+			t.Fatalf("%s producer = %q, want %q", d.Name, d.Producer, wantDescriptor.Producer)
+		}
+		if d.Type != wantDescriptor.Type {
+			t.Fatalf("%s type = %q, want %q", d.Name, d.Type, wantDescriptor.Type)
+		}
+		if strings.Join(d.Labels, ",") != strings.Join(wantDescriptor.Labels, ",") {
+			t.Fatalf("%s labels = %v, want %v", d.Name, d.Labels, wantDescriptor.Labels)
+		}
+		if registry.IsHandProducer(d.Producer) {
+			hand++
+		}
+	}
+	if hand != 3 {
+		t.Fatalf("hand-resolved descriptors = %d, want 3 (the two table names and the run-time suffix)", hand)
+	}
+}
+
+// TestExtractRefusesAnAllowlistEntryTheSourceNoLongerHas is the anti-rot rule: a
+// listed position that holds no unresolvable name is an error, never a silent pass.
+// An entry that outlives its code is an exemption nobody can review.
+func TestExtractRefusesAnAllowlistEntryTheSourceNoLongerHas(t *testing.T) {
+	fixture := filepath.Join(repoRoot(t), "testdata", dynamicFixture)
+	entries := append(handNames(),
+		// A line that exists but holds no dynamic name (the static declaration).
+		registry.DynamicName{File: "metrics.go", Line: 24, Family: "dyn_requests_total", Why: "stale: the name became static"},
+		// A line past the end of the file.
+		registry.DynamicName{File: "metrics.go", Line: 99, Family: "dyn_gone_usd", Why: "stale: the code moved"},
+		// A file the tree does not have.
+		registry.DynamicName{File: "gone.go", Line: 7, Family: "dyn_vanished_total", Why: "stale: the file was deleted"},
+	)
+
+	_, err := goext.New().WithDynamicNames(entries).Extract(extractOptions(fixture, nil))
+	if err == nil {
+		t.Fatal("Extract() error = nil, want a refusal for three entries the source no longer has")
+	}
+	var stale *goext.DynamicNameError
+	if !errors.As(err, &stale) {
+		t.Fatalf("Extract() error = %v, want a *DynamicNameError", err)
+	}
+	if len(stale.Items) != 3 {
+		t.Fatalf("problems = %+v, want exactly the three stale entries", stale.Items)
+	}
+	text := err.Error()
+	for _, want := range []string{
+		"metrics.go:24 (dyn_requests_total)",
+		"metrics.go:99 (dyn_gone_usd)",
+		"gone.go:7 (dyn_vanished_total)",
+		"the file is not in the source tree",
+		"remove the entry",
+	} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("Extract() error = %q, want it to contain %q", text, want)
+		}
+	}
+}
+
+// TestExtractRefusesAHandFamilyThatDisagreesWithTheNamespace covers the footgun the
+// prefix can cause: a hand-declared family is used exactly as written, so an entry
+// that writes the short name under a static namespace would build a family the
+// exposition never shows.
+func TestExtractRefusesAHandFamilyThatDisagreesWithTheNamespace(t *testing.T) {
+	fixture := filepath.Join(repoRoot(t), "testdata", dynamicFixture)
+	entries := []registry.DynamicName{
+		{File: "metrics.go", Line: 34, Family: "dyn_queued", Why: "table name"},
+		{File: "metrics.go", Line: 34, Family: "dyn_dropped", Why: "table name"},
+		{File: "metrics.go", Line: 43, Family: "exposure_usd", Why: "the namespace is already declared in the struct"},
+	}
+
+	_, err := goext.New().WithDynamicNames(entries).Extract(extractOptions(fixture, nil))
+	if err == nil {
+		t.Fatal("Extract() error = nil, want a refusal for a family that omits the declared namespace")
+	}
+	var problem *goext.DynamicNameError
+	if !errors.As(err, &problem) {
+		t.Fatalf("Extract() error = %v, want a *DynamicNameError", err)
+	}
+	if len(problem.Items) != 1 {
+		t.Fatalf("problems = %+v, want exactly the miswritten entry", problem.Items)
+	}
+	for _, want := range []string{"metrics.go:43 (exposure_usd)", `builds "dyn_" families`, "write the full name"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Fatalf("Extract() error = %q, want it to contain %q", err, want)
+		}
+	}
+}
+
+// mustLine asserts that a fixture line holds what the test's positions assume, so a
+// fixture edit cannot silently turn a position test into a tautology.
+func mustLine(t *testing.T, path string, line int, want string) {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read %s: %v", path, err)
+	}
+	lines := strings.Split(string(data), "\n")
+	if line < 1 || line > len(lines) {
+		t.Fatalf("%s has %d lines, the test assumes line %d", path, len(lines), line)
+	}
+	if !strings.Contains(lines[line-1], want) {
+		t.Fatalf("%s:%d = %q, want it to contain %q", path, line, lines[line-1], want)
+	}
 }
 
 // TestExtractSkipsFixturesTestsAndVendor keeps a fixture out of a service's

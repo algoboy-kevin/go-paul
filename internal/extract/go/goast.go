@@ -29,10 +29,28 @@ import (
 const prometheusImport = "github.com/prometheus/client_golang/prometheus"
 
 // Extractor reads Go source for declarations and the exposition for existence.
-type Extractor struct{}
+type Extractor struct {
+	// dynamic is the authored naming.dynamic_names allowlist this extractor
+	// honours, carried on the value rather than in package state: two runs in one
+	// process must not see each other's exemptions, and a package-level variable
+	// would make a test order a change of meaning.
+	dynamic []registry.DynamicName
+}
 
 // New returns the Go extractor.
 func New() Extractor { return Extractor{} }
+
+// WithDynamicNames returns a copy of the extractor that honours an authored
+// naming.dynamic_names allowlist. The slice is copied: the caller's policy is not
+// aliased, so a later edit to it cannot change a run already under way.
+//
+// The method returns extract.Extractor rather than goext.Extractor so the
+// language-agnostic command can reach it through an interface it declares itself:
+// `gen` names no language beyond the registered catalogue (R5).
+func (e Extractor) WithDynamicNames(names []registry.DynamicName) extract.Extractor {
+	e.dynamic = append([]registry.DynamicName(nil), names...)
+	return e
+}
 
 // Lang is the --lang value that selects this extractor.
 func (Extractor) Lang() string { return "go" }
@@ -44,7 +62,7 @@ func (Extractor) ReadsSource() bool { return true }
 // Extract reads the source tree for declarations and the exposition for
 // existence. Existence is never inferred from a declaration: a descriptor found
 // in source grants nothing (R4.2).
-func (Extractor) Extract(opts extract.Options) (extract.Result, error) {
+func (e Extractor) Extract(opts extract.Options) (extract.Result, error) {
 	root := opts.Root
 	if root == "" {
 		root = "."
@@ -53,7 +71,7 @@ func (Extractor) Extract(opts extract.Options) (extract.Result, error) {
 	if err != nil {
 		return extract.Result{}, err
 	}
-	descriptors, err := scan(root, files)
+	descriptors, err := scan(root, files, e.dynamic)
 	if err != nil {
 		return extract.Result{}, err
 	}
@@ -103,8 +121,111 @@ func (e *UnresolvedError) Error() string {
 		}
 		lines = append(lines, line)
 	}
-	return fmt.Sprintf("%d metric declaration(s) could not be resolved statically, so paul will not guess a name:\n  %s\nfix: write the name as a literal or a package const, or declare the row by hand in the registry",
+	return fmt.Sprintf("%d metric declaration(s) could not be resolved statically, so paul will not guess a name:\n  %s\nfix: write the name as a literal or a package const, or list this exact file:line under naming.dynamic_names in .paul/rules.yaml with the family it builds — a hand-declared name is the path that makes the run proceed, and the row it writes says so",
 		len(e.Items), strings.Join(lines, "\n  "))
+}
+
+// DynamicNameProblem is one naming.dynamic_names entry this run could not use:
+// an entry whose position holds no name paul could not read (the code moved, the
+// name became static, or the entry is a typo), or one whose declared family
+// disagrees with the declaration it points at.
+type DynamicNameProblem struct {
+	Position string // file:line the entry points at
+	Family   string // the family the entry declares
+	Reason   string // why paul could not use it
+}
+
+// DynamicNameError lists every allowlist entry paul could not use. gen exits
+// non-zero on it: an exemption that outlives its code is a comment nobody can
+// review, and a comment is not a reason to catalogue a name paul did not read.
+type DynamicNameError struct {
+	Items []DynamicNameProblem
+}
+
+func (e *DynamicNameError) Error() string {
+	lines := make([]string, 0, len(e.Items))
+	for _, item := range e.Items {
+		lines = append(lines, fmt.Sprintf("%s (%s): %s", item.Position, item.Family, item.Reason))
+	}
+	return fmt.Sprintf("%d naming.dynamic_names entr(y/ies) could not be used:\n  %s\nfix: remove the entry, or repoint it at the construction that builds the name; an allowlist entry must match the code it vouches for on every run, or it is an exemption nobody can justify",
+		len(e.Items), strings.Join(lines, "\n  "))
+}
+
+// allowlist is the authored naming.dynamic_names exemptions of one run resolved to
+// positions: which ones the scan used, and which ones the source no longer has.
+//
+// It is per-run state passed down the scan, never package state (AGENTS.md): the
+// same process generates two projects in one test run, and exemption of one must
+// not leak into the other.
+type allowlist struct {
+	entries []registry.DynamicName
+	byPos   map[string][]int
+	used    map[int]bool
+	inTree  map[string]bool
+	invalid []DynamicNameProblem
+}
+
+// newAllowlist indexes the entries by position and remembers which files the scan
+// actually read, so a stale entry can say whether its file is gone or its line is.
+func newAllowlist(entries []registry.DynamicName, root string, files []string) *allowlist {
+	a := &allowlist{
+		entries: entries,
+		byPos:   make(map[string][]int, len(entries)),
+		used:    make(map[int]bool, len(entries)),
+		inTree:  make(map[string]bool, len(files)),
+	}
+	for i, entry := range entries {
+		a.byPos[entry.Position()] = append(a.byPos[entry.Position()], i)
+	}
+	for _, path := range files {
+		rel := path
+		if r, err := filepath.Rel(root, path); err == nil {
+			rel = r
+		}
+		a.inTree[filepath.ToSlash(rel)] = true
+	}
+	return a
+}
+
+// lookup returns the entries a human wrote for one position and marks them used.
+// More than one entry at a position is legal: a loop over a table of names builds
+// several families at one construction, and each name is one row.
+func (a *allowlist) lookup(position string) ([]registry.DynamicName, bool) {
+	if a == nil {
+		return nil, false
+	}
+	indexes, listed := a.byPos[position]
+	if !listed || len(indexes) == 0 {
+		return nil, false
+	}
+	out := make([]registry.DynamicName, 0, len(indexes))
+	for _, i := range indexes {
+		a.used[i] = true
+		out = append(out, a.entries[i])
+	}
+	return out, true
+}
+
+// refuse records an entry that matched a position but could not be used.
+func (a *allowlist) refuse(problem DynamicNameProblem) {
+	a.invalid = append(a.invalid, problem)
+}
+
+// problems reports every entry this run could not use: the ones refused at a
+// position they did match, and the ones no position matched at all.
+func (a *allowlist) problems() []DynamicNameProblem {
+	out := append([]DynamicNameProblem(nil), a.invalid...)
+	for i, entry := range a.entries {
+		if a.used[i] {
+			continue
+		}
+		reason := "the position holds no name paul could not read: the declaration moved, the name became static, or the entry is a typo"
+		if !a.inTree[entry.File] {
+			reason = "the file is not in the source tree paul read (testdata/, vendor/ and _test.go are never read), so the entry points at code this run cannot see"
+		}
+		out = append(out, DynamicNameProblem{Position: entry.Position(), Family: entry.Family, Reason: reason})
+	}
+	return out
 }
 
 // declaration is one metric family found in source.
@@ -171,7 +292,8 @@ func sourceFiles(root string) ([]string, error) {
 }
 
 // scan parses the tree and returns one descriptor per declared family.
-func scan(root string, files []string) ([]registry.Descriptor, error) {
+func scan(root string, files []string, dynamic []registry.DynamicName) ([]registry.Descriptor, error) {
+	allow := newAllowlist(dynamic, root, files)
 	fset := token.NewFileSet()
 	type parsedFile struct {
 		path string
@@ -209,6 +331,7 @@ func scan(root string, files []string) ([]registry.Descriptor, error) {
 			consts:   constsByDir[pf.dir],
 			promPkgs: aliases,
 			group:    producerGroup(root, pf.path, pf.file),
+			dynamic:  allow,
 		}
 		s.walk(&declared)
 		unresolved = append(unresolved, s.unresolved...)
@@ -217,6 +340,12 @@ func scan(root string, files []string) ([]registry.Descriptor, error) {
 	if len(unresolved) > 0 {
 		sort.Slice(unresolved, func(i, j int) bool { return unresolved[i].Position < unresolved[j].Position })
 		return nil, &UnresolvedError{Items: unresolved}
+	}
+	// A listed entry no longer matched by the source is an error and not a silent
+	// pass: the point of counting exemptions is that every one of them is a claim
+	// somebody made about today's code (S1).
+	if problems := allow.problems(); len(problems) > 0 {
+		return nil, &DynamicNameError{Items: problems}
 	}
 
 	out := make([]registry.Descriptor, 0, len(declared))
@@ -244,6 +373,7 @@ type scanner struct {
 	consts     map[string]string
 	promPkgs   map[string]bool
 	group      string
+	dynamic    *allowlist
 	unresolved []Unresolved
 }
 
@@ -291,7 +421,7 @@ func (s *scanner) newMetric(call *ast.CallExpr, kind string, declared *map[strin
 		s.addUnresolved(call.Args[0], kind+" options are not a struct literal, so the metric name cannot be read")
 		return
 	}
-	name, namespace, subsystem, unit, ok := s.metricFields(opts)
+	fields, ok := s.metricFields(opts)
 	if !ok {
 		return
 	}
@@ -307,7 +437,9 @@ func (s *scanner) newMetric(call *ast.CallExpr, kind string, declared *map[strin
 			return
 		}
 	}
-	s.record(declared, call.Pos(), name, namespace, subsystem, typ, unit, labels)
+	for _, name := range fields.names {
+		s.record(declared, call.Pos(), name, typ, fields.unit, labels, fields.hand)
+	}
 }
 
 // newDesc handles prometheus.NewDesc, the constructor a hand-written collector
@@ -317,9 +449,8 @@ func (s *scanner) newDesc(call *ast.CallExpr, declared *map[string]declaration) 
 		s.addUnresolved(call, "NewDesc needs a name, a help string and a variable-label list")
 		return
 	}
-	name, ok := s.staticString(call.Args[0])
+	names, hand, ok := s.names(call.Args[0], "", "", "the NewDesc name is not a static string")
 	if !ok {
-		s.addUnresolved(call.Args[0], "the NewDesc name is not a static string")
 		return
 	}
 	labels, ok := s.labelList(call.Args[2])
@@ -329,13 +460,68 @@ func (s *scanner) newDesc(call *ast.CallExpr, declared *map[string]declaration) 
 	// A descriptor carries a name but no type. Prometheus's own default for a
 	// family without a # TYPE line is untyped, and guessing counter or gauge from
 	// the name would be exactly the inference this tool forbids.
-	s.record(declared, call.Pos(), name, "", "", "untyped", "", labels)
+	for _, name := range names {
+		s.record(declared, call.Pos(), name, "untyped", "", labels, hand)
+	}
+}
+
+// names resolves the metric-name expression of one declaration to the families it
+// builds.
+//
+// A static string is one family paul read. An expression paul cannot read is an
+// error — unless its exact position is listed under naming.dynamic_names, and then
+// the families the human wrote are what this declaration contributes and the rows
+// say they were resolved by hand. One position may carry several families: a loop
+// over a table of names builds them all at one construction, and paul does not
+// guess which iteration runs.
+func (s *scanner) names(expr ast.Expr, namespace, subsystem, detail string) (families []string, hand, ok bool) {
+	if value, resolved := s.staticString(expr); resolved {
+		return []string{qualify(value, namespace, subsystem)}, false, true
+	}
+	position := s.position(expr.Pos())
+	entries, listed := s.dynamic.lookup(position)
+	if !listed {
+		s.addUnresolved(expr, detail)
+		return nil, false, false
+	}
+	// A hand-declared family is the full metric name, used exactly as written:
+	// prefixing it with the namespace again would build a family the exposition
+	// never shows. So an entry that does not start with the qualifier this
+	// declaration really applies is a mistake worth stopping for, not a row to
+	// guess about.
+	prefix := qualify("", namespace, subsystem)
+	for _, entry := range entries {
+		if prefix != "" && !strings.HasPrefix(entry.Family, prefix) {
+			s.dynamic.refuse(DynamicNameProblem{
+				Position: position,
+				Family:   entry.Family,
+				Reason: fmt.Sprintf("the declaration at this position builds %q families (namespace %q, subsystem %q), and a hand-declared family is used exactly as written: write the full name",
+					prefix, namespace, subsystem),
+			})
+			return nil, false, false
+		}
+		families = append(families, entry.Family)
+	}
+	return families, true, true
+}
+
+// metricOptions is what one options struct literal says about a declaration.
+type metricOptions struct {
+	names     []string
+	hand      bool
+	namespace string
+	subsystem string
+	unit      string
 }
 
 // metricFields reads Name, Namespace, Subsystem and Unit out of an options struct
-// literal.
-func (s *scanner) metricFields(opts *ast.CompositeLit) (name, namespace, subsystem, unit string, ok bool) {
-	ok = true
+// literal. The Name is resolved after the loop, because a hand-declared family is
+// the full name and has to be checked against the namespace and subsystem the same
+// literal declares, wherever they appear in it.
+func (s *scanner) metricFields(opts *ast.CompositeLit) (metricOptions, bool) {
+	var out metricOptions
+	var nameExpr ast.Expr
+	ok := true
 	for _, element := range opts.Elts {
 		kv, isKV := element.(*ast.KeyValueExpr)
 		if !isKV {
@@ -352,6 +538,10 @@ func (s *scanner) metricFields(opts *ast.CompositeLit) (name, namespace, subsyst
 		default:
 			continue
 		}
+		if key.Name == "Name" {
+			nameExpr = kv.Value
+			continue
+		}
 		value, resolved := s.staticString(kv.Value)
 		if !resolved {
 			s.addUnresolved(kv.Value, "the metric "+strings.ToLower(key.Name)+" is not a static string")
@@ -359,21 +549,39 @@ func (s *scanner) metricFields(opts *ast.CompositeLit) (name, namespace, subsyst
 			continue
 		}
 		switch key.Name {
-		case "Name":
-			name = value
 		case "Namespace":
-			namespace = value
+			out.namespace = value
 		case "Subsystem":
-			subsystem = value
+			out.subsystem = value
 		case "Unit":
-			unit = value
+			out.unit = value
 		}
 	}
-	if name == "" && ok {
-		s.addUnresolved(opts, "the metric options declare no Name")
-		ok = false
+	if nameExpr == nil {
+		if ok {
+			s.addUnresolved(opts, "the metric options declare no Name")
+		}
+		return metricOptions{}, false
 	}
-	return name, namespace, subsystem, unit, ok
+	names, hand, resolved := s.names(nameExpr, out.namespace, out.subsystem, "the metric name is not a static string")
+	if !resolved {
+		return metricOptions{}, false
+	}
+	out.names, out.hand = names, hand
+	return out, ok
+}
+
+// qualify builds the family name Prometheus builds from the parts: namespace,
+// then subsystem, then the name, joined with an underscore.
+func qualify(name, namespace, subsystem string) string {
+	full := name
+	if subsystem != "" {
+		full = subsystem + "_" + full
+	}
+	if namespace != "" {
+		full = namespace + "_" + full
+	}
+	return full
 }
 
 // labelList reads a []string{...} label list, or nil for no labels.
@@ -440,21 +648,20 @@ func (s *scanner) staticString(expr ast.Expr) (string, bool) {
 	}
 }
 
-// record stores one declaration under its fully qualified name.
-func (s *scanner) record(declared *map[string]declaration, pos token.Pos, name, namespace, subsystem, typ, unit string, labels []string) {
-	full := name
-	if subsystem != "" {
-		full = subsystem + "_" + full
-	}
-	if namespace != "" {
-		full = namespace + "_" + full
+// record stores one declaration under its family name, with the provenance of the
+// construction that declares it: file:line for a name paul read, hand:file:line for
+// a family a human declared in naming.dynamic_names.
+func (s *scanner) record(declared *map[string]declaration, pos token.Pos, full, typ, unit string, labels []string, hand bool) {
+	producer := s.position(pos)
+	if hand {
+		producer = registry.HandPrefix + producer
 	}
 	d := declaration{
 		name:     full,
 		typ:      typ,
 		unit:     unit,
 		labels:   labels,
-		producer: s.position(pos),
+		producer: producer,
 		group:    s.group,
 	}
 	previous, exists := (*declared)[full]

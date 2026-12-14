@@ -24,6 +24,50 @@ func readFile(t *testing.T, path string) []byte {
 	return data
 }
 
+// TestTheSchemaAcceptsBothProducerShapes pins the widened pattern: producer is
+// file:line for a declaration paul read and hand:file:line for a name a human
+// declared, and the prefix does not open the door to a half-written value.
+func TestTheSchemaAcceptsBothProducerShapes(t *testing.T) {
+	schema := readFile(t, schemaPath(t))
+	document := func(producer string) []byte {
+		return []byte(`{"schema_version":2,"view":"complete","rows":{"mm_exposure_usd":{"producer":"` + producer + `","status":"proposed","sources":[{"store":"prometheus","role":"primary","verdict":"declared","verdict_as_of":"2026-12-14T00:00:00Z"}]}}}`)
+	}
+
+	tests := []struct {
+		name     string
+		producer string
+		want     bool // true: the schema must refuse it
+	}{
+		{name: "read from source", producer: "metrics/operations.go:45"},
+		{name: "declared by hand", producer: "hand:metrics/operations.go:45"},
+		{name: "a hand prefix with no line", producer: "hand:", want: true},
+		{name: "a hand prefix with no colon", producer: "hand:metrics.go", want: true},
+		{name: "a hand prefix and line zero", producer: "hand:metrics.go:0", want: true},
+		{name: "a hand prefix and a trailing colon", producer: "hand:metrics.go:", want: true},
+		{name: "no position at all", producer: "metrics.go", want: true},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			defects, err := ValidateDocument(schema, document(test.producer))
+			if err != nil {
+				t.Fatalf("ValidateDocument() error = %v, want nil", err)
+			}
+			if test.want {
+				if len(defects) == 0 {
+					t.Fatalf("producer %q was accepted, want the schema to refuse it", test.producer)
+				}
+				if !strings.Contains(FormatDefects(defects), "producer") {
+					t.Fatalf("defects = %s, want one about producer", FormatDefects(defects))
+				}
+				return
+			}
+			if len(defects) != 0 {
+				t.Fatalf("producer %q was refused: %s", test.producer, FormatDefects(defects))
+			}
+		})
+	}
+}
+
 // TestGoldenRegistriesSatisfyTheSchema is the verification step S1 names: the
 // golden registries under testdata/ validate against the committed schema.
 func TestGoldenRegistriesSatisfyTheSchema(t *testing.T) {

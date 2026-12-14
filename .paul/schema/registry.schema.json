@@ -29,8 +29,8 @@
       "properties": {
         "producer": {
           "type": "string",
-          "pattern": "^[^:]+:[1-9][0-9]*$",
-          "description": "Generated: file:line of the declaration, for an extractor that reads source. Absent for a language-blind one."
+          "pattern": "^(hand:)?[^:]+:[1-9][0-9]*$",
+          "description": "Generated: file:line of the declaration, for an extractor that reads source. Prefixed hand: when the name was assembled at run time and a human declared it in naming.dynamic_names — hand:file:line points at the construction that builds the name. The prefix is how a reader tells a catalogue entry paul parsed from one a human vouched for, so it is never stripped from a report. Absent for a language-blind one."
         },
         "producer_group": {
           "type": "string",

@@ -79,6 +79,128 @@ verdict:
 	}
 }
 
+// TestLoadPolicyReadsDynamicNames is the allowlist half: gen needs the entries the
+// file declares, with the path in the producer's own forward-slash form.
+func TestLoadPolicyReadsDynamicNames(t *testing.T) {
+	body := minimalRules + `naming:
+  dynamic_names:
+    - {file: metrics/operations.go, line: 45, family: mm_exposure_usd, why: "built from a table of names"}
+    - {file: ./signals/metrics.go, line: 22, family: mm_sym_mid_px, why: "prefix plus a run-time suffix"}
+`
+	policy, err := writeRules(t, body)
+	if err != nil {
+		t.Fatalf("LoadPolicy() error = %v, want nil", err)
+	}
+	if len(policy.DynamicNames) != 2 {
+		t.Fatalf("DynamicNames = %+v, want the two entries", policy.DynamicNames)
+	}
+	if got := policy.DynamicNames[0].Position(); got != "metrics/operations.go:45" {
+		t.Fatalf("position = %q, want metrics/operations.go:45", got)
+	}
+	// One spelling of a path: a leading ./ must not make the entry unmatchable.
+	if got := policy.DynamicNames[1].File; got != "signals/metrics.go" {
+		t.Fatalf("file = %q, want signals/metrics.go", got)
+	}
+	if policy.DynamicNames[0].Why == "" {
+		t.Fatal("why was dropped: the exemption must carry its justification")
+	}
+}
+
+// TestLoadPolicyRefusesADynamicNameItCannotActOn covers the four ways an entry is
+// unusable, each with the fix in the message: an entry paul cannot act on is one an
+// operator will leave in the file forever.
+func TestLoadPolicyRefusesADynamicNameItCannotActOn(t *testing.T) {
+	tests := []struct {
+		name  string
+		entry string
+		want  []string
+	}{
+		{
+			name:  "no file",
+			entry: `{line: 45, family: mm_exposure_usd, why: "table of names"}`,
+			want:  []string{"naming.dynamic_names[0]", "file is empty", "relative to the tree"},
+		},
+		{
+			name:  "absolute file",
+			entry: `{file: /Users/kevin/metrics.go, line: 45, family: mm_exposure_usd, why: "table"}`,
+			want:  []string{"file is absolute", "relative to the tree paul reads"},
+		},
+		{
+			name:  "file outside the tree",
+			entry: `{file: ../other/metrics.go, line: 45, family: mm_exposure_usd, why: "table"}`,
+			want:  []string{"leaves the tree"},
+		},
+		{
+			name:  "no line",
+			entry: `{file: metrics.go, family: mm_exposure_usd, why: "table"}`,
+			want:  []string{"line is 0", "1-based line"},
+		},
+		{
+			name:  "no family",
+			entry: `{file: metrics.go, line: 45, why: "table"}`,
+			want:  []string{"family is empty", "mm_exposure_usd"},
+		},
+		{
+			name:  "not a metric name",
+			entry: `{file: metrics.go, line: 45, family: "mm exposure usd", why: "table"}`,
+			want:  []string{`"mm exposure usd" is not a metric name`},
+		},
+		{
+			name:  "no why",
+			entry: `{file: metrics.go, line: 45, family: mm_exposure_usd}`,
+			want:  []string{"why is empty", "nobody can review"},
+		},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			body := minimalRules + "naming:\n  dynamic_names:\n    - " + test.entry + "\n"
+			_, err := writeRules(t, body)
+			if err == nil {
+				t.Fatal("LoadPolicy() error = nil, want a refusal")
+			}
+			for _, want := range test.want {
+				if !strings.Contains(err.Error(), want) {
+					t.Fatalf("error = %q, want it to contain %q", err, want)
+				}
+			}
+		})
+	}
+}
+
+// TestLoadPolicyRefusesTheSameFamilyTwiceAtOnePosition keeps one exemption from
+// being read as two rows: the same family twice at one line is a copy-paste, and two
+// rows for one family is a registry nobody can key.
+func TestLoadPolicyRefusesTheSameFamilyTwiceAtOnePosition(t *testing.T) {
+	body := minimalRules + `naming:
+  dynamic_names:
+    - {file: metrics.go, line: 45, family: mm_exposure_usd, why: "table"}
+    - {file: ./metrics.go, line: 45, family: mm_exposure_usd, why: "table again"}
+`
+	_, err := writeRules(t, body)
+	if err == nil {
+		t.Fatal("LoadPolicy() error = nil, want a refusal for the duplicated family")
+	}
+	if !strings.Contains(err.Error(), "already lists this family at this position") {
+		t.Fatalf("error = %q, want it to name the duplicate", err)
+	}
+}
+
+// TestLoadPolicyRefusesAnUnknownKeyInsideDynamicNames applies the rule-set rule to
+// the new block: a misspelled entry key must fail, not silently drop the entry.
+func TestLoadPolicyRefusesAnUnknownKeyInsideDynamicNames(t *testing.T) {
+	body := minimalRules + `naming:
+  dynamic_names:
+    - {file: metrics.go, line: 45, famly: mm_exposure_usd, why: "table"}
+`
+	_, err := writeRules(t, body)
+	if err == nil {
+		t.Fatal("LoadPolicy() error = nil, want a refusal for the misspelled entry key")
+	}
+	if !strings.Contains(err.Error(), "famly") {
+		t.Fatalf("error = %q, want it to name the key", err)
+	}
+}
+
 // TestLoadPolicyRejectsAnUnknownTopLevelBlock keeps a rule set that grew a block
 // by typo from being half-applied. The blocks the conformance checker owns are
 // read opaquely here, so a typo inside one of those is that checker's refusal, not

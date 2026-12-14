@@ -123,6 +123,31 @@ func runGen(out io.Writer, opts genOptions) error {
 		return fmt.Errorf("gen: %w", err)
 	}
 
+	rulesPath := opts.rulesPath
+	if rulesPath == "" {
+		rulesPath = filepath.Join(filepath.Dir(opts.registryPath), "rules.yaml")
+	}
+	// The rule set is read before the source is: naming.dynamic_names is authored
+	// policy the source read has to honour, and a policy loaded after the walk
+	// would be a policy the walk already ignored.
+	policy, err := registry.LoadPolicy(rulesPath)
+	if err != nil {
+		return fmt.Errorf("gen: %w", err)
+	}
+	// A source-reading extractor accepts the authored exemptions through this
+	// seam. The command names no language: the interface is declared here, in
+	// language-agnostic terms, and an extractor that does not read source simply
+	// does not implement it.
+	if namer, ok := extractor.(dynamicNamer); ok {
+		extractor = namer.WithDynamicNames(policy.DynamicNames)
+	} else if len(policy.DynamicNames) > 0 {
+		// An allowlist is matched against code, so a language-blind run cannot use
+		// it — and cannot check it. Saying so once is the difference between "the
+		// exemption did nothing" and "the exemption was ignored".
+		fmt.Fprintf(out, "gen: warning: --lang %s reads no source, so the %d naming.dynamic_names entries cannot be matched against a declaration and none is used\n",
+			extractor.Lang(), len(policy.DynamicNames))
+	}
+
 	// The exposure extractors read the same exposition a scraper would, so the
 	// prometheus reading is their input too: one read, one digest, one run
 	// identity for the verdicts and for the stamp.
@@ -206,14 +231,6 @@ func runGen(out io.Writer, opts genOptions) error {
 		return fmt.Errorf("gen: the registry paul built does not satisfy %s:\n  %s", schemaPath, registry.FormatDefects(defects))
 	}
 
-	rulesPath := opts.rulesPath
-	if rulesPath == "" {
-		rulesPath = filepath.Join(filepath.Dir(opts.registryPath), "rules.yaml")
-	}
-	policy, err := registry.LoadPolicy(rulesPath)
-	if err != nil {
-		return fmt.Errorf("gen: %w", err)
-	}
 	if violations := registry.Sorted(registry.ValidateAgainst(next, policy)); len(violations) > 0 {
 		return fmt.Errorf("gen: the registry paul built breaks %d rule(s):\n  %s", len(violations), registry.FormatViolations(violations))
 	}
@@ -239,11 +256,36 @@ func runGen(out io.Writer, opts genOptions) error {
 	}
 	fmt.Fprintf(out, "gen: %d rows, view %s, %d declarations from %s, evidence read as of %s\n",
 		len(next.Rows), next.View, len(result.Descriptors), extractor.Lang(), asOf.UTC().Format(time.RFC3339))
+	// The exemption count is printed every run, like check's idle_count: a name
+	// paul did not read is a row a human vouched for, and a list that grows
+	// without a number beside it is a list nobody reviews.
+	fmt.Fprintf(out, "gen: %d names resolved by hand (naming.dynamic_names in %s)\n", handResolved(result.Descriptors), rulesPath)
 	printEvidence(out, readings)
 	printUnclaimed(out, routed.Unclaimed)
 	printInventory(out, next)
 	fmt.Fprintf(out, "gen: wrote %s and %s (commit %s)\n", opts.registryPath, registry.StampPath(opts.registryPath), gitSHA)
 	return nil
+}
+
+// dynamicNamer is the seam a source-reading extractor implements to accept the
+// authored naming.dynamic_names allowlist. It lives here, in language-agnostic
+// terms, so `gen` never names a language: the Go extractor happens to implement
+// it, and an extractor that does not read source need not.
+type dynamicNamer interface {
+	WithDynamicNames([]registry.DynamicName) extract.Extractor
+}
+
+// handResolved counts the declarations whose provenance a human declared. It is
+// the exemption count `gen` prints every run, and it counts names rather than
+// positions: one construction may build several families.
+func handResolved(descriptors []registry.Descriptor) int {
+	count := 0
+	for _, descriptor := range descriptors {
+		if registry.IsHandProducer(descriptor.Producer) {
+			count++
+		}
+	}
+	return count
 }
 
 // evidenceRequest is one --evidence flag, split into the key the operator wrote
