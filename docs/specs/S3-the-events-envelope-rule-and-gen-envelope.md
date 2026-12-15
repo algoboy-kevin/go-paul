@@ -1,9 +1,9 @@
 ---
 id: S3
 title: "The events envelope rule and gen envelope proposal"
-summary: "the envelope is project policy: rules.yaml ships it commented as an example, check refuses an unset envelope when a fact home exists, and gen derives or accepts the project's own list without writing the rules file"
+summary: "the envelope is project policy: rules.yaml ships it commented as an example, check refuses an unset envelope when a fact home exists, gen derives or accepts the project's own list without writing the rules file, and an external fact row may satisfy the envelope through a declared, verified mapping"
 state: draft
-requirements: [R10]
+requirements: [R10, R13]
 needs: [S2]
 paths: [".paul/rules.yaml", internal/check/rules.go, internal/check/events.go, internal/report, cmd/paul/gen.go]
 blocked: false
@@ -41,6 +41,58 @@ body: ""
   and says no envelope is declared when the key is unset; `docs/EVENTS.md` is
   regenerated to match (`paul report` then `git diff --exit-code` clean).
 
+### External fact overrides (R13)
+
+A fact type produced outside the project — an exchange connector's fill record, a venue's
+tape — carries its own wire shape and cannot be reshaped here. Such a row may declare
+`external: true` (S1) and the rule set may map the envelope fields it does not carry:
+
+```yaml
+events:
+  required_envelope: [schema, run_id, seq, wall_ns, mono_ns]
+  envelope_overrides:
+    rec1_fills:
+      wall_ns: ts_ns                        # a substitution: a column the row declares
+      schema: { constant: "rec1.fills.v1" } # a constant the fact type guarantees
+      mono_ns: { waived: "the venue stamps no monotonic clock" }
+```
+
+- The key maps a **row id** to envelope-field → mapping. `envelope_overrides` absent or
+  empty states no overrides; a row it does not name is judged exactly as R7.1 judges it.
+- A mapping is exactly one of: a bare string naming a column **the row's sources
+  declare**; `{constant: "<value>"}`; `{waived: "<why>"}`. Exactly one: a value that is
+  two of these, an object with an unknown key, or a value of another shape is a finding,
+  not a coercion.
+- Resolution order, per fact source and per envelope field: (1) the source declares the
+  column — nothing to resolve, no notice; (2) the row is `external: true` and the field
+  has a mapping — the mapping is applied and announced; (3) otherwise `event.envelope-field`
+  as R7.1 states it, unchanged in code, row, subject, detail and fix.
+- A substitution is verified, never assumed: the named column must be declared by the row's
+  sources. A column that is not there is `event.envelope-override-invalid`, so a mapping
+  that stops resolving re-fails instead of skipping the field.
+- The same source column may satisfy at most one field per row: two fields mapped to one
+  column is `event.envelope-override-invalid` naming the column, because one column cannot
+  be two different envelope fields.
+- Only an `external: true` row may be named. An override for a non-external row, or for a
+  row the registry does not declare at all, is `event.envelope-override-invalid`: the check
+  must not become a general escape hatch, and an override that names nothing is a policy
+  nobody can review.
+- A field named by an override must be in `events.required_envelope`. Overriding a field the
+  project does not require states a mapping nothing consumes.
+- A waiver carries a written reason: `{waived: ""}` (or whitespace) is
+  `event.envelope-override-invalid`. The reason is printed on every run.
+- Every applied mapping is a **notice**, never a silent pass, in text and under `notices`
+  in `--json`:
+
+      wall_ns <- ts_ns
+      schema = "rec1.fills.v1"
+      mono_ns waived: the venue stamps no monotonic clock
+
+  The notice names the row as well as the field, and it is printed once per row, field and
+  source the mapping was applied to.
+- The finding is reported once per row and field, not once per column: the fix is one line
+  of `.paul/rules.yaml` or one column of one row.
+
 ### gen: --envelope and derivation
 
 - `paul gen --envelope k1,k2,...` states the envelope: a comma-separated list of
@@ -76,6 +128,7 @@ body: ""
 |---|---|---|---|
 | `event.envelope-unset` | — | `events.required_envelope` | estate has a fact home and the rule set states no envelope |
 | `event.envelope-field` | fact row | the missing column | existing code (R7.1); Rule and detail name the project's declared list |
+| `event.envelope-override-invalid` | the row the override names | the envelope field | the mapping cannot be verified: unknown row, row not `external: true`, field outside `required_envelope`, column no source declares, one column mapped twice, waiver with no reason, or a value that is not a substitution, a constant or a waiver |
 
 ### Exit codes
 
@@ -88,6 +141,11 @@ body: ""
 - gen does not read a Go struct to infer the envelope; `--envelope` or the evidence
   answers it.
 - No automatic rewrite of an existing `.paul/rules.yaml`.
+- No override is inferred: a mapping is authored policy, and gen neither proposes nor
+  writes `events.envelope_overrides`.
+- No per-field escape hatch: an override that cannot be resolved fails
+  `event.envelope-override-invalid` rather than passing the field silently, and a row
+  whose shape is not `fact` cannot carry `external: true`.
 
 ## Verification
 
@@ -103,6 +161,18 @@ body: ""
 - gen `--envelope` on a conforming fixture: exit 0; the proposal line carries the
   given list.
 - gen with no fact home and no `--envelope`: exit 1 naming `--envelope`.
+- A fixture external fact row whose missing envelope fields are all mapped: check exits 0
+  with one notice per applied field (`wall_ns <- ts_ns`, `schema = "rec1.fills.v1"`,
+  `mono_ns waived: …`) and the same notices under `notices` in `--json`.
+- The same fixture with the substituted column dropped from the row's declared columns:
+  check exits 1 with `event.envelope-override-invalid` for that field, so the mapping is
+  verified rather than skipped.
+- One fixture per invalid mapping (unknown row, non-external row, field outside the
+  envelope, unknown column, one column mapped twice, empty waiver, a value of another
+  shape): each exits 1 with `event.envelope-override-invalid` naming row, field and reason.
+- A registry row carrying `external: true` survives a `paul gen` round trip and validates
+  against `.paul/schema/registry.schema.json`; an `external: true` on a non-`fact` row is
+  refused by the model.
 - `go test -race ./...`, `gofmt -l .`, `go vet ./...`, `go build ./...`,
   `david validate`, `david check` all clean; `paul report` leaves `docs/INVENTORY.md`
   and `docs/EVENTS.md` unchanged in the committed tree.

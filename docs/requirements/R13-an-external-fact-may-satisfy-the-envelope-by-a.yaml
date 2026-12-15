@@ -1,0 +1,90 @@
+id: R13
+title: "An External fact may satisfy the events envelope through a declared, verified mapping"
+statement: "Given a registry row declared external and a rule set that maps its envelope fields to substitutions, constants or waivers, when check judges the fact's required_envelope, then a field the mapping resolves passes and every applied override is printed as a notice naming the row, the field and what satisfied it, while a row with no overrides and every non-external row are judged exactly as R7.1 does today."
+rationale: "An externally produced fact type writes its own wire shape and cannot be reshaped by the project that consumes it, so today no configuration can clear its envelope findings: R7.1 judges every fact home with no exemption. The fix is not an exemption but a declaration — the mapping is written down in the rule set, verified against the row's own declared columns, refused on a row that is not external, and printed on every run, so a substitution or a waiver is never a silent pass."
+priority: must
+phase: "0.3.0"
+state: draft
+features: [F8]
+needs: [R7, R10]
+blocked: false
+criteria:
+  - id: R13.1
+    text: 'A registry row may declare `external: true`. Only a `shape: fact` row may; the JSON schema accepts it, the model carries it (`Row.External bool`), absent means false, and it survives a registry write/read round trip.'
+    state: not_run
+    evidence_level: none
+  - id: R13.2
+    text: '`events.envelope_overrides` maps a row id to envelope-field → mapping. A mapping is exactly one of: a bare string naming a column the row''s sources declare (a substitution); `{constant: "<value>"}`; `{waived: "<why>"}`. Strictly decoded: an unknown key, an unknown row, a field not in `required_envelope`, a column no source declares, the same source column mapped twice, `{waived: …}` with an empty why, or a value of another shape each produce the finding `event.envelope-override-invalid` naming row, field and reason.'
+    state: not_run
+    evidence_level: none
+  - id: R13.3
+    text: 'Only an `external: true` row may be named by an override. An override naming a non-external row (or a row that does not exist) is the same finding: the check must not become a general escape hatch.'
+    state: not_run
+    evidence_level: none
+  - id: R13.4
+    text: 'An external row whose missing fields all resolve passes the envelope judgement for those fields. A row with no overrides, and every non-external row, are judged exactly as R7.1 does today — same findings, same text.'
+    state: not_run
+    evidence_level: none
+  - id: R13.5
+    text: 'Every applied override appears in check output as a notice naming row, field and what satisfied it (`wall_ns <- ts_ns`, `schema = "rec1.fills.v1"`, `mono_ns waived: <why>`), and in `--json` under `notices` — never as a silent pass.'
+    state: not_run
+    evidence_level: none
+  - id: R13.6
+    text: 'Deliberate break: with `decision_seq` dropped from the row''s declared columns in the fixture, the `seq` substitution stops resolving and check re-fails with a finding — the mapping is verified, not skipped.'
+    state: not_run
+    evidence_level: none
+body: |
+  ## Statement
+
+  A fact type paul does not produce — a recorder's own wire shape — may declare
+  `external: true`, and the rule set may map each envelope field the fact does not
+  carry to a column it does carry, to a constant, or to a waiver with a written
+  reason. check resolves those mappings, prints every one it applied, and fails a
+  mapping it cannot verify.
+
+  ## Origin
+
+  GitHub issue #37. go-mm-driver's `rec1_fills` row declares 60 columns and carries
+  `ts_ns`, `venue`, `symbol`, `decision_seq`, `session_id`; it carries none of
+  `schema`, `run_id`, `seq`, `wall_ns`, `mono_ns`, so `paul check` reports five
+  `event.envelope-field` findings on it and every other row passes. The fact type is
+  produced by the exchange connector and not written by the project, so reshaping the
+  recorder is not available and no configuration cleared the findings: the envelope
+  judgement had no exemption and the rule set had no key to express one.
+
+  ## Rationale
+
+  R7.1 stays right for every row the project produces: a fact without an ordering
+  timestamp, a run id or a sequence cannot be joined. An external fact type is a
+  different fact — its columns are fixed elsewhere — so the honest answer is a
+  declaration in the rule set, not an exemption in the checker. The declaration is
+  verified rather than trusted: a substitution must name a column the row's sources
+  actually declare, a waiver must carry a written reason, only an `external: true`
+  row may be named at all, and every applied override is printed, so the escape
+  hatch cannot grow quietly and cannot be used to skip a mapping. The contract is S3;
+  the row field it adds is recorded in S1.
+
+  ## Acceptance
+
+  * **R13.1** - A registry row may declare `external: true`. Only a `shape: fact` row
+    may; the JSON schema accepts it, the model carries it (`Row.External bool`),
+    absent means false, and it survives a registry write/read round trip.
+  * **R13.2** - `events.envelope_overrides` maps a row id to envelope-field → mapping.
+    A mapping is exactly one of: a bare string naming a column the row's sources
+    declare (a substitution); `{constant: "<value>"}`; `{waived: "<why>"}`. Strictly
+    decoded: an unknown key, an unknown row, a field not in `required_envelope`, a
+    column no source declares, the same source column mapped twice, `{waived: …}`
+    with an empty why, or a value of another shape each produce the finding
+    `event.envelope-override-invalid` naming row, field and reason.
+  * **R13.3** - Only an `external: true` row may be named by an override. An override
+    naming a non-external row (or a row that does not exist) is the same finding: the
+    check must not become a general escape hatch.
+  * **R13.4** - An external row whose missing fields all resolve passes the envelope
+    judgement for those fields. A row with no overrides, and every non-external row,
+    are judged exactly as R7.1 does today — same findings, same text.
+  * **R13.5** - Every applied override appears in check output as a notice naming row,
+    field and what satisfied it (`wall_ns <- ts_ns`, `schema = "rec1.fills.v1"`,
+    `mono_ns waived: <why>`), and in `--json` under `notices` — never as a silent pass.
+  * **R13.6** - Deliberate break: with `decision_seq` dropped from the row's declared
+    columns in the fixture, the `seq` substitution stops resolving and check re-fails
+    with a finding — the mapping is verified, not skipped.
