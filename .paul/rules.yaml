@@ -100,6 +100,21 @@ events:
   # file as shipped. `paul check` refuses it the moment the registry holds a fact
   # row (event.envelope-unset, R10.1): a fact nobody can order, join or type has no
   # envelope.
+  #
+  # An EXTERNAL fact row - a type produced outside the project, whose wire shape
+  # cannot be reshaped here - may satisfy envelope fields through a declared
+  # mapping (R13). A mapping is a column name, a constant, or a waiver with a
+  # reason, and every one applied is printed as a notice:
+  #
+  #   envelope_overrides:
+  #     rec1_fills:                                   # must carry external: true
+  #       wall_ns: ts_ns                              # a column the row declares
+  #       schema: { constant: "rec1.fills.v1" }       # a value the type guarantees
+  #       mono_ns: { waived: "the venue stamps no monotonic clock" }
+  #
+  # A mapping that cannot be verified (an unknown row, a row that is not external,
+  # a field outside required_envelope, a column no source declares, one column
+  # mapped twice, a waiver with no reason) is event.envelope-override-invalid.
   require_declared_type: true
   # A promoted column carries a type, not just a name (R7.3).
   require_typed_promoted_columns: true

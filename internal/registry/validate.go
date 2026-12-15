@@ -135,6 +135,14 @@ func validateRow(name string, row Row) []Violation {
 		}
 	}
 
+	// external marks a fact type produced outside this project, so it is a fact
+	// field the way schema and ev are (R13.1, S1): a series has no rows to fire
+	// and nothing for an envelope override to map, so carrying it there is a
+	// shape mistake a human has to name.
+	if row.External && row.Shape != ShapeFact {
+		add(-1, "external", "is true on a row whose shape is %s: only a fact can be external, because the envelope overrides it allows map a fact's own columns — set shape: fact, or remove the field", shape)
+	}
+
 	if len(row.Sources) == 0 {
 		add(-1, "sources", "is empty: a data point names at least one home, with exactly one primary")
 		return violations

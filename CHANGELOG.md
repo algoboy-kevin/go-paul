@@ -2,6 +2,32 @@
 
 All notable changes to `paul`. Versions are `MAJOR.MINOR.PATCH`.
 
+## 0.2.2 — external facts satisfy the envelope by a declared mapping
+
+Scope: GitHub issue #37, R13/F8/S3. Phased `0.2.2` by owner ruling on 2026-12-15 — a patch that
+carries a new requirement is an explicit, recorded exception to `MAJOR.MINOR.PATCH` here (commit
+`d6b13e4`); the alternative was holding the fix to 0.3.0, where it does not belong.
+
+### Features
+- R13 / F8 / S3: a `shape: fact` row may declare `external: true` — a fact type produced outside
+  this project whose wire shape cannot be reshaped here. `events.envelope_overrides` then maps each
+  envelope field the row does not carry to a column it does declare, to `{constant: "…"}`, or to
+  `{waived: "why"}`; `check` verifies every mapping against the row and its sources, passes the
+  field it resolves, and prints one notice per applied mapping (`wall_ns <- ts_ns`,
+  `schema = "rec1.fills.v1"`, `mono_ns waived: …`) in text and under `notices` in `--json`. An
+  unverifiable mapping — unknown row, row not `external: true`, field outside `required_envelope`,
+  column no source declares, one column mapped twice, waiver without a reason, value of another
+  shape — is `event.envelope-override-invalid` naming row, field and reason. R7.1 is unchanged for
+  every non-external row and for every row with no overrides (issue #37; PR #38 `805b5b5`, wave
+  PR #39 `b29e084`).
+
+### Notes
+- Adoption in go-mm-driver (`rec1_fills`: `external: true`, the overrides block, retiring the
+  five-finding ratchet) is tracked as go-mm-driver#53 and lands on this release.
+- 0.3.0 is unchanged: R8/F4 (`paul diff`) remains its first planned item.
+- No behaviour changes in this release beyond the new mapping; `paul check` on an estate with no
+  external rows or no overrides produces the same findings and notices as `v0.2.1`.
+
 ## 0.2.1 — `paul check` reports flag and argument errors
 
 ### Fixes

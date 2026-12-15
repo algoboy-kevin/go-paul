@@ -222,6 +222,14 @@ type EventRules struct {
 	// fact home cannot be checked against an envelope this project never chose.
 	RequiredEnvelope []string `yaml:"required_envelope"`
 
+	// EnvelopeOverrides maps a row id to envelope-field -> mapping (R13.2, S3):
+	// what satisfies an envelope field an external fact type does not carry. It
+	// is the project's own declaration, absent or empty means no overrides, and
+	// this loader only decodes it: whether a mapping can be verified depends on
+	// the registry (an unknown row, a row that is not external, a column no
+	// source declares), so check is what reports it (R13.3).
+	EnvelopeOverrides map[string]map[string]Override `yaml:"envelope_overrides"`
+
 	// RequireDeclaredType is read and carried but enforced nowhere in v0.1.0: the
 	// event-type registry R7.2 was written against no longer exists, because a fact
 	// row in the registry is itself the declared type and there is no second schema
@@ -232,6 +240,96 @@ type EventRules struct {
 	// RequireTypedPromotedColumns makes a column without a type a failure: a name
 	// alone cannot make a tape self-verifying (R7.3).
 	RequireTypedPromotedColumns bool `yaml:"require_typed_promoted_columns"`
+}
+
+// Override is one events.envelope_overrides mapping for one envelope field of one
+// external fact row (R13.2, S3): exactly one of a column substitution, a constant,
+// or a waiver with a written reason.
+//
+// It is decoded strictly here and verified later: a value that is not one of the
+// three forms is recorded as a Problem rather than refused at load, because a rule
+// set must still load for check to name the row, the field and the reason, and
+// because whether a mapping resolves depends on the registry the loader never sees
+// (R13.2, R13.3).
+type Override struct {
+	// Column is the source column a bare-string mapping names: the envelope field
+	// is satisfied by a column the fact already carries.
+	Column string
+
+	// Constant is the value a {constant: "…"} mapping states, such as the schema
+	// identifier an external fact type always writes.
+	Constant string
+
+	// Waived is the reason a {waived: "…"} mapping gives for the field's absence.
+	Waived string
+
+	// Problem says why this value is none of the three mappings, empty when it is
+	// one of them. check reports it as event.envelope-override-invalid.
+	Problem string
+}
+
+// stated reports whether the value states a mapping at all. A key written with no
+// value decodes to the zero Override without ever reaching UnmarshalYAML, so the
+// checker needs the empty case as a fact rather than as an absent problem.
+func (o Override) stated() bool {
+	return o.Column != "" || o.Constant != "" || o.Waived != "" || o.Problem != ""
+}
+
+// UnmarshalYAML decodes one mapping strictly: a bare non-empty string is a column,
+// and a mapping carries exactly one of constant and waived. An unknown key, a
+// second key, an empty or non-string constant or waiver, an empty mapping and a
+// value of any other shape become a Problem, never a silent zero value.
+func (o *Override) UnmarshalYAML(node *yaml.Node) error {
+	const forms = `a column name, {constant: "…"} or {waived: "…"}`
+	*o = Override{}
+	switch node.Kind {
+	case yaml.ScalarNode:
+		if node.Tag == "!!str" && strings.TrimSpace(node.Value) != "" {
+			o.Column = node.Value
+			return nil
+		}
+		if node.Tag == "!!null" || strings.TrimSpace(node.Value) == "" {
+			o.Problem = fmt.Sprintf("is empty, and a mapping is %s", forms)
+			return nil
+		}
+		o.Problem = fmt.Sprintf("is the value %q, and a mapping is %s", node.Value, forms)
+		return nil
+	case yaml.MappingNode:
+		key, constant, waived := "", "", ""
+		for i := 0; i+1 < len(node.Content); i += 2 {
+			name, value := node.Content[i].Value, node.Content[i+1]
+			if name != "constant" && name != "waived" {
+				o.Problem = fmt.Sprintf("states the key %q, and a mapping is exactly one of %s", name, forms)
+				return nil
+			}
+			if key == name {
+				o.Problem = fmt.Sprintf("states %s twice, and a mapping is exactly one of %s", name, forms)
+				return nil
+			}
+			if key != "" {
+				o.Problem = fmt.Sprintf("states both %s and %s, and a mapping is exactly one of %s", key, name, forms)
+				return nil
+			}
+			key = name
+			if value.Kind != yaml.ScalarNode || value.Tag != "!!str" || strings.TrimSpace(value.Value) == "" {
+				o.Problem = fmt.Sprintf("states %s as %q, and %s carries a non-empty string", name, value.Value, name)
+				return nil
+			}
+			if name == "constant" {
+				constant = value.Value
+			} else {
+				waived = value.Value
+			}
+		}
+		if key == "" {
+			o.Problem = fmt.Sprintf("is an empty mapping, and a mapping is %s", forms)
+			return nil
+		}
+		o.Constant, o.Waived = constant, waived
+		return nil
+	}
+	o.Problem = fmt.Sprintf("is not a scalar or a one-key mapping, and a mapping is %s", forms)
+	return nil
 }
 
 // StatusRules is the authored vocabulary of intent.

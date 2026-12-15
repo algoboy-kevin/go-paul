@@ -1,0 +1,53 @@
+# A copy of rules.yaml with exactly one override changed: the override names a row this registry does not declare (rec1_fillz for rec1_fills).
+# The case exists so that change is a failing finding (R13.2, R13.3 / S3).
+
+version: 1
+
+naming:
+  counter_suffix: _total
+  unit_suffixes: [_total]
+  allow_dimensionless: false
+  case: ""
+  required_prefix: ""
+  column_case: ""
+  require_created_at: false
+  require_partition_key: false
+  topic_pattern: ""
+  stores: {}
+
+stability:
+  levels: [public, internal, experimental]
+  forbidden_dependencies: []
+  forbid_shared_producer_group: false
+  allow_shared_producer_group: []
+  forbidden_words_in_public_names: []
+
+stores:
+  allowed: [prometheus, parquet, postgres, clickhouse, kafka]
+  name_is_locator: [prometheus]
+  strict_fails_declared_public: false
+
+verdict:
+  allowed: [verified, declared, missing]
+  require_as_of: true
+
+budget:
+  max_labels_per_family: 5
+  enforce_bound: false
+  max_series_per_family: 90
+  forbid_unbounded_labels: []
+
+events:
+  required_envelope: [schema, run_id, seq, wall_ns, mono_ns]
+  envelope_overrides:
+    rec1_fillz:
+      wall_ns: ts_ns
+  require_declared_type: false
+  require_typed_promoted_columns: true
+
+status:
+  allowed: [active, idle, deprecated, proposed]
+
+ratchet:
+  mode: new_only
+  fail_on_dead_delta: false
