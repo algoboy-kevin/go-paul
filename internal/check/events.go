@@ -95,15 +95,35 @@ func (c *checker) checkEnvelopeUnset() {
 // from the loaded rule set: a built-in list here would be a second contract, and
 // the detail names the list so a reader of the finding can see what the project
 // declared without opening the rule set.
+//
+// One exemption exists and it is a declaration, not a store: a fact row marked
+// external that the rule set maps the field for. The mapping was verified before
+// this check ran (checkEnvelopeOverrides), a field it resolves is announced as a
+// notice so a substitution is never a silent pass (R13.5), and a mapping that did
+// not verify leaves its own finding rather than this one (R13.6). Every other row
+// is judged exactly as R7.1 states it.
 func (c *checker) checkEnvelope(name string, row registry.Row, i int, source registry.Source) {
 	have := make(map[string]bool, len(source.Columns))
 	for _, column := range source.Columns {
 		have[column.Name] = true
 	}
-	envelope := "[" + strings.Join(c.in.Rules.Events.RequiredEnvelope, ", ") + "]"
+	envelope := c.envelopeText()
 	for _, field := range c.in.Rules.Events.RequiredEnvelope {
 		if field == "" || have[field] {
 			continue
+		}
+		if row.External {
+			if override, ok := c.envelopeOverrides[name][field]; ok {
+				c.noticeEnvelopeOverride(name, source, field, override)
+				continue
+			}
+			if _, stated := c.in.Rules.Events.EnvelopeOverrides[name][field]; stated {
+				// The mapping exists and did not verify: its finding is
+				// event.envelope-override-invalid, whose fix is the mapping.
+				// Calling the field missing as well would give one defect two
+				// fixes (R13.6).
+				continue
+			}
 		}
 		c.add(Violation{
 			Code:    CodeEnvelopeField,
@@ -117,6 +137,132 @@ func (c *checker) checkEnvelope(name string, row registry.Row, i int, source reg
 			Source: row.Producer,
 		})
 	}
+}
+
+// checkEnvelopeOverrides verifies events.envelope_overrides against the registry
+// before any fact row is judged (R13.2, R13.3 / S3).
+//
+// Each entry is checked against the whole estate rather than against one home,
+// because what makes a mapping verifiable is the row (does it exist, is it an
+// external fact) and the columns its sources declare. A mapping that passes is
+// recorded for the envelope judgement; one that does not is
+// event.envelope-override-invalid, once per row and field, because the fix is one
+// line of the rule set or one column of one row.
+//
+// Nothing here is a load error: a rule set that states a mapping the registry
+// cannot satisfy has to load for check to name the row, the field and the reason.
+func (c *checker) checkEnvelopeOverrides() {
+	c.envelopeOverrides = map[string]map[string]Override{}
+	overrides := c.in.Rules.Events.EnvelopeOverrides
+	if len(overrides) == 0 {
+		return
+	}
+	required := make(map[string]bool, len(c.in.Rules.Events.RequiredEnvelope))
+	for _, field := range c.in.Rules.Events.RequiredEnvelope {
+		required[field] = true
+	}
+	envelope := c.envelopeText()
+	names := make([]string, 0, len(overrides))
+	for name := range overrides {
+		names = append(names, name)
+	}
+	names = sortedByName(names)
+	for _, name := range names {
+		row, known := c.in.Registry.Rows[name]
+		fields := make([]string, 0, len(overrides[name]))
+		for field := range overrides[name] {
+			fields = append(fields, field)
+		}
+		fields = sortedByName(fields)
+
+		columns := rowColumnSet(row)
+		claimed := make(map[string]string, len(fields))
+		rowFix := fmt.Sprintf("declare external: true on rows[%q] if the fact type is produced outside this project (with shape: fact), or remove rows[%q].envelope_overrides: R13.3 is what keeps this check from becoming a general escape hatch", name, name)
+		for _, field := range fields {
+			override := overrides[name][field]
+			valueFix := fmt.Sprintf("write rows[%q].envelope_overrides.%s as a column the row's sources declare, {constant: \"…\"} or {waived: \"why\"}, or remove it", name, field)
+			rule, detail, fix := "", "", ""
+			switch {
+			case !known:
+				rule, fix = "R13.3 / S3 / rules.events.envelope_overrides", rowFix
+				detail = fmt.Sprintf("names the row %q, which this registry does not declare: an override that names no row is a policy nobody can review", name)
+			case row.Shape != registry.ShapeFact || !row.External:
+				rule, fix = "R13.3 / S3 / rules.events.envelope_overrides", rowFix
+				detail = fmt.Sprintf("names the row %q, which is not an external fact row: only a fact declared external: true may be judged by a mapping, or check becomes a general escape hatch", name)
+			case !required[field]:
+				rule, fix = "R13.2 / S3 / rules.events.envelope_overrides", valueFix
+				detail = fmt.Sprintf("maps %q, which is not in this project's events.required_envelope %s: a mapping of a field the project does not require satisfies nothing", field, envelope)
+			case !override.stated():
+				// A key written with no value decodes to nothing at all, and a
+				// mapping that states nothing must not pass a field by omission.
+				rule, fix = "R13.2 / S3 / rules.events.envelope_overrides", valueFix
+				detail = `is empty, and a mapping is a column name, {constant: "…"} or {waived: "…"}`
+			case override.Problem != "":
+				rule, fix = "R13.2 / S3 / rules.events.envelope_overrides", valueFix
+				detail = fmt.Sprintf("is not a usable mapping: it %s", override.Problem)
+			case override.Column != "" && !columns[override.Column]:
+				rule, fix = "R13.2 / S3 / rules.events.envelope_overrides", valueFix
+				detail = fmt.Sprintf("maps %q to the column %q, and no source of the row declares that column: a substitution names a column the fact carries, so a mapping that stops resolving must fail rather than skip the field", field, override.Column)
+			}
+			if detail == "" && override.Column != "" {
+				if first, seen := claimed[override.Column]; seen {
+					rule, fix = "R13.2 / S3 / rules.events.envelope_overrides", valueFix
+					detail = fmt.Sprintf("maps %q to the column %q, which rows[%q].envelope_overrides.%s already maps: one column cannot satisfy two envelope fields", field, override.Column, name, first)
+				} else {
+					claimed[override.Column] = field
+				}
+			}
+			if detail != "" {
+				c.add(Violation{
+					Code:    CodeEnvelopeOverrideInvalid,
+					Rule:    rule,
+					Row:     name,
+					Subject: field,
+					Detail:  fmt.Sprintf("rows[%q].envelope_overrides.%s %s", name, field, detail),
+					Fix:     fix,
+					Source:  row.Producer,
+				})
+				continue
+			}
+			if c.envelopeOverrides[name] == nil {
+				c.envelopeOverrides[name] = map[string]Override{}
+			}
+			c.envelopeOverrides[name][field] = override
+		}
+	}
+}
+
+// noticeEnvelopeOverride says what satisfied one envelope field of an external
+// fact, so a substitution, a constant or a waiver is never a silent pass (R13.5).
+// The field is printed the way the rule set relates it, so a reader can check the
+// mapping against the row without opening either file.
+func (c *checker) noticeEnvelopeOverride(name string, source registry.Source, field string, override Override) {
+	switch {
+	case override.Column != "":
+		c.notice("events.envelope_overrides: %s: %s <- %s (the %s home of the fact declares no %s column)", name, field, override.Column, source.Store, field)
+	case override.Constant != "":
+		c.notice("events.envelope_overrides: %s: %s = %q (the %s home of the fact declares no %s column)", name, field, override.Constant, source.Store, field)
+	default:
+		c.notice("events.envelope_overrides: %s: %s waived: %s (the %s home of the fact declares no %s column)", name, field, override.Waived, source.Store, field)
+	}
+}
+
+// envelopeText renders the project's declared envelope for a message, so a finding
+// names the list it was judged against.
+func (c *checker) envelopeText() string {
+	return "[" + strings.Join(c.in.Rules.Events.RequiredEnvelope, ", ") + "]"
+}
+
+// rowColumnSet is every column the row's sources declare: the set a substitution
+// has to be found in, whichever home the field is missing from.
+func rowColumnSet(row registry.Row) map[string]bool {
+	columns := map[string]bool{}
+	for _, source := range row.Sources {
+		for _, column := range source.Columns {
+			columns[column.Name] = true
+		}
+	}
+	return columns
 }
 
 // checkColumnTypes reports a column declared without a type a reader can decode

@@ -341,6 +341,14 @@ type Row struct {
 	Schema string   `json:"schema,omitempty"`
 	Ev     []string `json:"ev,omitempty"`
 
+	// External is authored: true when the fact type is produced outside this
+	// project — a venue's or a connector's own wire shape — so its columns cannot
+	// be reshaped here. It is the only thing that lets
+	// events.envelope_overrides name the row (R13.3), and only a fact may carry
+	// it: a series has no rows to fire. Absent means false, so an ordinary row is
+	// judged by R7.1 with no exemption, and gen never writes or drops it.
+	External bool `json:"external,omitempty"`
+
 	// Sources is one entry per physical home: exactly one primary, any number of
 	// replicas. Non-empty on every row a reader can trust.
 	Sources []Source `json:"sources"`

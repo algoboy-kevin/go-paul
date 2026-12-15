@@ -1,0 +1,61 @@
+# The rule set for the envelope-override fixtures (R13, S3): the project's own
+# envelope plus a mapping for its one external fact row, rec1_fills — an exchange
+# connector's fill record, whose wire shape this project does not write.
+#
+# Each invalid-case rule set beside this file is a copy of this one with exactly
+# one override changed, so a case that stops failing is visible as a diff of one
+# line rather than as a mystery.
+version: 1
+
+naming:
+  counter_suffix: _total
+  unit_suffixes: [_total]
+  allow_dimensionless: false
+  case: ""
+  required_prefix: ""
+  column_case: ""
+  require_created_at: false
+  require_partition_key: false
+  topic_pattern: ""
+  stores: {}
+
+stability:
+  levels: [public, internal, experimental]
+  forbidden_dependencies: []
+  forbid_shared_producer_group: false
+  allow_shared_producer_group: []
+  forbidden_words_in_public_names: []
+
+stores:
+  allowed: [prometheus, parquet, postgres, clickhouse, kafka]
+  name_is_locator: [prometheus]
+  strict_fails_declared_public: false
+
+verdict:
+  allowed: [verified, declared, missing]
+  require_as_of: true
+
+budget:
+  max_labels_per_family: 5
+  enforce_bound: false
+  max_series_per_family: 90
+  forbid_unbounded_labels: []
+
+events:
+  required_envelope: [schema, run_id, seq, wall_ns, mono_ns]
+  envelope_overrides:
+    rec1_fills:
+      schema: { constant: "rec1.fills.v1" }
+      run_id: session_id
+      seq: decision_seq
+      wall_ns: ts_ns
+      mono_ns: { waived: "the venue stamps no monotonic clock" }
+  require_declared_type: false
+  require_typed_promoted_columns: true
+
+status:
+  allowed: [active, idle, deprecated, proposed]
+
+ratchet:
+  mode: new_only
+  fail_on_dead_delta: false
