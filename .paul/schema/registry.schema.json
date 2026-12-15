@@ -108,7 +108,7 @@
         },
         "external": {
           "type": "boolean",
-          "description": "Authored and optional (0.3.0, S3): true when the fact type is produced outside this project — a venue's or a connector's own wire shape — so its columns cannot be reshaped here. Refused on a row whose shape is not fact. check's events.envelope_overrides may only name a row carrying it (R13.3), and absent means false: an ordinary fact is judged by R7.1 with no exemption. gen never overwrites it."
+          "description": "Authored and optional (0.2.2, S3): true when the fact type is produced outside this project — a venue's or a connector's own wire shape — so its columns cannot be reshaped here. Refused on a row whose shape is not fact. check's events.envelope_overrides may only name a row carrying it (R13.3), and absent means false: an ordinary fact is judged by R7.1 with no exemption. gen never overwrites it."
         },
         "sources": {
           "type": "array",

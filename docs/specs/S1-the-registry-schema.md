@@ -21,7 +21,7 @@ and "where does it live" — the two questions a developer and a data engineer a
 | group | fields | written by |
 |---|---|---|
 | generated | `producer`, `producer_group` | `paul gen`, every run, overwritten |
-| authored | `shape`, `stability`, `unit`, `definition`, `consumer`, `owner`, `status`, `aggregation`, `window`, `retention`, `sample_rate`, `row_estimated`, `schema`, `ev`, `external` (facts only, 0.3.0) | a human, never overwritten |
+| authored | `shape`, `stability`, `unit`, `definition`, `consumer`, `owner`, `status`, `aggregation`, `window`, `retention`, `sample_rate`, `row_estimated`, `schema`, `ev`, `external` (facts only, 0.2.2) | a human, never overwritten |
 
 - `shape` ∈ `series` (a number at a time), `fact` (something that happened once), `snapshot` (a table of current rows).
   It decides the contract and is **never derived from the store** — deriving it was the defect that made an event outside
@@ -81,7 +81,7 @@ Fields:
 - `schema` and `ev` are the fact's declared identity, both authored and refused on a row whose shape is not `fact`
   (0.2.0, S5): `schema` is the fact type's schema identifier (`rec1.orders.v1`) and `ev` is the closed set of values the
   fact's `ev` column may carry. `check --type-registry` compares them against the declared type registry (S4).
-- `external` is authored, optional and refused on a row whose shape is not `fact` (0.3.0, S3): the fact type is produced
+- `external` is authored, optional and refused on a row whose shape is not `fact` (0.2.2, S3): the fact type is produced
   outside this project, so its wire shape cannot be reshaped here. `true` is the only thing that lets
   `events.envelope_overrides` name the row (R13.3), and absent means `false` — an ordinary fact the project writes, judged
   by R7.1 with no exemption. It is authored like `status`/`owner`: `gen` never overwrites it and carries it across a

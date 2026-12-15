@@ -7,5 +7,5 @@ active_card_statuses:
   in_progress: "active"
   todo: "active"
 approval_gates: ["strict"]
-phases: ["0.1.0", "0.2.0", "0.3.0"]
+phases: ["0.1.0", "0.2.0", "0.2.2", "0.3.0"]
 agents_md: "AGENTS.md"

@@ -3,7 +3,7 @@ title: "An External fact may satisfy the events envelope through a declared, ver
 statement: "Given a registry row declared external and a rule set that maps its envelope fields to substitutions, constants or waivers, when check judges the fact's required_envelope, then a field the mapping resolves passes and every applied override is printed as a notice naming the row, the field and what satisfied it, while a row with no overrides and every non-external row are judged exactly as R7.1 does today."
 rationale: "An externally produced fact type writes its own wire shape and cannot be reshaped by the project that consumes it, so today no configuration can clear its envelope findings: R7.1 judges every fact home with no exemption. The fix is not an exemption but a declaration — the mapping is written down in the rule set, verified against the row's own declared columns, refused on a row that is not external, and printed on every run, so a substitution or a waiver is never a silent pass."
 priority: must
-phase: "0.3.0"
+phase: "0.2.2"
 state: draft
 features: [F8]
 needs: [R7, R10]
