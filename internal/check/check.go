@@ -12,39 +12,40 @@ import (
 // reviewer, a dashboard or a report can count one kind without parsing prose. The
 // rule each code enforces is carried separately, in Violation.Rule.
 const (
-	CodeRegistrySchema      = "registry.schema"
-	CodeAuthoredMissing     = "authored.missing"
-	CodeDriftNoRow          = "drift.no-row"
-	CodeDriftAbsent         = "drift.absent"
-	CodeDeadGrowth          = "ratchet.dead-growth"
-	CodeStabilityWord       = "stability.forbidden-word"
-	CodeStabilityGroup      = "stability.shared-producer-group"
-	CodeStrictDeclared      = "strict.declared-public"
-	CodeNamingCounter       = "naming.counter-suffix"
-	CodeNamingUnit          = "naming.unit"
-	CodeNamingCase          = "naming.case"
-	CodeNamingPrefix        = "naming.required-prefix"
-	CodeNamingColumn        = "naming.column-case"
-	CodeNamingCreatedAt     = "naming.require-created-at"
-	CodeNamingPartition     = "naming.require-partition-key"
-	CodeNamingTopic         = "naming.topic-pattern"
-	CodeNamingUnknownLabels = "naming.unknown-labels"
-	CodeBudgetLabels        = "budget.labels"
-	CodeBudgetBound         = "budget.bound"
-	CodeBudgetObserved      = "budget.observed"
-	CodeBudgetUnbounded     = "budget.unbounded-label"
-	CodeStoreUnknown        = "store.not-allowed"
-	CodeStoreLocator        = "store.locator-missing"
-	CodeStatusUnknown       = "status.not-allowed"
-	CodeEnvelopeField       = "event.envelope-field"
-	CodeEnvelopeUnset       = "event.envelope-unset"
-	CodeColumnType          = "event.column-type"
-	CodeEvUnobserved        = "event.ev-unobserved"
-	CodeEvUndeclared        = "event.ev-undeclared"
-	CodeSchemaMissing       = "event.schema-missing"
-	CodeUndeclaredType      = "event.undeclared-type"
-	CodeColumnUndeclared    = "event.column-undeclared"
-	CodeEvMismatch          = "event.ev-mismatch"
+	CodeRegistrySchema          = "registry.schema"
+	CodeAuthoredMissing         = "authored.missing"
+	CodeDriftNoRow              = "drift.no-row"
+	CodeDriftAbsent             = "drift.absent"
+	CodeDeadGrowth              = "ratchet.dead-growth"
+	CodeStabilityWord           = "stability.forbidden-word"
+	CodeStabilityGroup          = "stability.shared-producer-group"
+	CodeStrictDeclared          = "strict.declared-public"
+	CodeNamingCounter           = "naming.counter-suffix"
+	CodeNamingUnit              = "naming.unit"
+	CodeNamingCase              = "naming.case"
+	CodeNamingPrefix            = "naming.required-prefix"
+	CodeNamingColumn            = "naming.column-case"
+	CodeNamingCreatedAt         = "naming.require-created-at"
+	CodeNamingPartition         = "naming.require-partition-key"
+	CodeNamingTopic             = "naming.topic-pattern"
+	CodeNamingUnknownLabels     = "naming.unknown-labels"
+	CodeBudgetLabels            = "budget.labels"
+	CodeBudgetBound             = "budget.bound"
+	CodeBudgetObserved          = "budget.observed"
+	CodeBudgetUnbounded         = "budget.unbounded-label"
+	CodeStoreUnknown            = "store.not-allowed"
+	CodeStoreLocator            = "store.locator-missing"
+	CodeStatusUnknown           = "status.not-allowed"
+	CodeEnvelopeField           = "event.envelope-field"
+	CodeEnvelopeUnset           = "event.envelope-unset"
+	CodeEnvelopeOverrideInvalid = "event.envelope-override-invalid"
+	CodeColumnType              = "event.column-type"
+	CodeEvUnobserved            = "event.ev-unobserved"
+	CodeEvUndeclared            = "event.ev-undeclared"
+	CodeSchemaMissing           = "event.schema-missing"
+	CodeUndeclaredType          = "event.undeclared-type"
+	CodeColumnUndeclared        = "event.column-undeclared"
+	CodeEvMismatch              = "event.ev-mismatch"
 )
 
 // Violation is one finding, addressed the way a reader can act on it: what is
@@ -264,6 +265,10 @@ func Run(in Input) (Report, error) {
 	// nothing for them to compare against, and saying so once is the finding
 	// (R10.1, S3).
 	c.checkEnvelopeUnset()
+	// Before the per-fact checks for the same reason: an override is verified
+	// against the registry once, and the per-field judgement below applies only
+	// the ones that resolved (R13.2, R13.3 / S3).
+	c.checkEnvelopeOverrides()
 	c.checkEvents()
 	c.checkRules()
 	c.checkNaming()
@@ -285,6 +290,12 @@ type checker struct {
 	// because they are one pass over the same two facts.
 	span    map[string]map[string]bool
 	reached map[string]map[string]bool
+
+	// envelopeOverrides is the subset of rules.events.envelope_overrides this run
+	// verified against the registry, by row and envelope field (R13.2, R13.3 /
+	// S3). A mapping that did not resolve is absent: its finding is already in the
+	// report, and applying it would pass a field nothing satisfies.
+	envelopeOverrides map[string]map[string]Override
 }
 
 func (c *checker) add(v Violation) { c.report.Violations = append(c.report.Violations, v) }
@@ -410,6 +421,17 @@ func plural(n int) string {
 		return ""
 	}
 	return "s"
+}
+
+// sortedByName returns names in ascending order. Findings and notices are appended
+// while a map is walked, so fixing the order here keeps two runs over the same
+// registry writing the same report, and keeps a review diff of two reports a diff
+// of the facts rather than of Go's map order.
+func sortedByName(names []string) []string {
+	out := make([]string, len(names))
+	copy(out, names)
+	sort.Strings(out)
+	return out
 }
 
 // sortedKeys returns a count map's keys in ascending order. A finding is appended

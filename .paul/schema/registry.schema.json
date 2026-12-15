@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/algoboy-kevin/go-paul/.paul/schema/registry.schema.json",
   "title": "paul registry",
-  "description": "The committed contract: one row per data point, keyed by name. A row has a row half (what the data point is) and a source half (where it physically lives, once per home). Generated fields are rewritten by `paul gen` on every run: producer and producer_group on the row, type, labels, series_observed, columns, verdict, verdict_as_of, evidence_run_id and the row-level reading rows_observed, ev_observed and seq_gap_count on each source. Authored fields are written by a human and never overwritten: shape, stability, unit, definition, consumer, owner, status, aggregation, window, retention, sample_rate, row_estimated, schema and ev (facts only), and each source's store, locator, role, unit_scale, cardinality_bound, cardinality_note and why. shape is authored and never derived from the store; exactly one source is the primary home and every source shares the row's shape. The store list is configuration (.paul/rules.yaml), not an enum here.",
+  "description": "The committed contract: one row per data point, keyed by name. A row has a row half (what the data point is) and a source half (where it physically lives, once per home). Generated fields are rewritten by `paul gen` on every run: producer and producer_group on the row, type, labels, series_observed, columns, verdict, verdict_as_of, evidence_run_id and the row-level reading rows_observed, ev_observed and seq_gap_count on each source. Authored fields are written by a human and never overwritten: shape, stability, unit, definition, consumer, owner, status, aggregation, window, retention, sample_rate, row_estimated, schema, ev and external (the last three on facts only), and each source's store, locator, role, unit_scale, cardinality_bound, cardinality_note and why. shape is authored and never derived from the store; exactly one source is the primary home and every source shares the row's shape. The store list is configuration (.paul/rules.yaml), not an enum here.",
   "type": "object",
   "additionalProperties": false,
   "required": ["schema_version", "view", "rows"],
@@ -105,6 +105,10 @@
           "minItems": 1,
           "description": "Authored and optional: the closed set of values the fact's ev column may carry (intent_place, result, …), refused on a row whose shape is not fact (S5). check fails a declared value the evidence never observed and an observed value this list does not name.",
           "items": { "type": "string", "minLength": 1 }
+        },
+        "external": {
+          "type": "boolean",
+          "description": "Authored and optional (0.3.0, S3): true when the fact type is produced outside this project — a venue's or a connector's own wire shape — so its columns cannot be reshaped here. Refused on a row whose shape is not fact. check's events.envelope_overrides may only name a row carrying it (R13.3), and absent means false: an ordinary fact is judged by R7.1 with no exemption. gen never overwrites it."
         },
         "sources": {
           "type": "array",
