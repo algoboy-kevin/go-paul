@@ -72,8 +72,9 @@ Types: `feat`, `fix`, `refactor`, `test`, `docs`, `chore`, `build`.
    what was not verified.
 3. After approval, merge so the release is one visible merge, tag `vX.Y.Z` on `main`, and merge `main` back into
    `development`.
-4. A fix to a released version is a patch: branch from the tag, merge to `main`, tag `vX.Y.(Z+1)`, merge back into
-   `development`.
+4. A fix to a released version is a patch: cut a patch wave branch from `development` (named for the phase it re-runs,
+   since a patch adds no requirement), merge the fix into it, merge the wave into `development`, then open one release
+   PR `development` -> `main`, tag `vX.Y.(Z+1)` on the merge commit, and merge `main` back into `development`.
 
 ## Gates
 

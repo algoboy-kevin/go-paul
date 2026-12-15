@@ -129,13 +129,13 @@ acceptance job is deliberately not required, so a skipped job cannot block a rel
 
 ## Status
 
-`v0.2.0`. Read [docs/PRD.md](docs/PRD.md) for what it is meant to become, and [CONTRIBUTING.md](CONTRIBUTING.md) for
+`v0.2.1`. Read [docs/PRD.md](docs/PRD.md) for what it is meant to become, and [CONTRIBUTING.md](CONTRIBUTING.md) for
 the branch, gate and review rules.
 
 ## Install
 
 ```
-go install github.com/algoboy-kevin/go-paul/cmd/paul@v0.2.0    # pinned
+go install github.com/algoboy-kevin/go-paul/cmd/paul@v0.2.1    # pinned
 go install github.com/algoboy-kevin/go-paul/cmd/paul@latest    # newest
 paul version
 ```
