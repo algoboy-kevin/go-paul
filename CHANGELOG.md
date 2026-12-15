@@ -2,6 +2,17 @@
 
 All notable changes to `paul`. Versions are `MAJOR.MINOR.PATCH`.
 
+## 0.2.1 — `paul check` reports flag and argument errors
+
+### Fixes
+- PD-22 (issue #31): `paul check --bogus` and `paul check extra` exited 2 silently because `SilenceErrors`
+  swallowed the cobra error raised before `RunE`; both now print the error on stderr and still exit 2,
+  while a failing verdict stays report-only with no duplicate `Error:` line (PR #34, commit `d336c14`).
+
+### Notes
+- Docs: README opening reframed as lean, auditable and contractually correct; Status and install pin
+  updated to `v0.2.1`; the `diff` note names 0.3.0 (PD-24, commit `15b9bb3`).
+
 ## 0.2.0 — events evidence and the declared type registry
 
 Scope: GitHub issues #22, #23 and #24, phased `0.2.0` in the product model (R10/F5/S3,
