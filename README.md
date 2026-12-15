@@ -1,15 +1,19 @@
 # paul
 
-`paul` keeps a service's telemetry and the contract it promises in step.
+`paul` keeps the data a service emits — metrics, events, tables and files — **lean, auditable and contractually
+correct**.
 
-A service emits hundreds of data points — metrics on `/metrics`, rows in an event store, tables in a database, files in
-an object store. Nothing in the compiler checks that they are named consistently, that their units mean anything, that
-the ones documented still exist, or that the ones which exist are documented. That gap is where a series silently
-disappears while the dashboard keeps showing its last value, and where a document claims a number exists that was never
-written once.
+A service emits hundreds of data points across stores: counters on `/metrics`, rows in an event store, tables in a
+database, files in an object store. Nothing in the compiler checks that they are named and typed consistently, that
+they stay bounded and are declared once, that the ones a document promises still exist, or that the ones which exist
+are documented and owned. That gap is where telemetry grows and rots silently — an unbounded label, a second copy of a
+quantity, a series that disappears while a dashboard shows its last value, a table whose columns drift, a document
+claiming a number that was never written once.
 
-`paul` closes it with one committed artifact — the **registry** — and one check that compares it against reality. It is
-not tied to one store or one industry: it is scored against seven unrelated domains in
+`paul` closes it with one committed artifact — the **registry** — and one check that compares it against reality: every
+data point declares where it lives, who produces it and what it promises a consumer, and every claim carries a dated
+verdict (`verified`, `declared` or `missing`) instead of a guess. It is not tied to one store or one industry: it is
+scored against seven unrelated domains in
 [docs/supporting/DOC2-use-cases.md](docs/supporting/DOC2-use-cases.md).
 
 ## Shape, store and locator
@@ -93,7 +97,7 @@ Exit codes are the same for every command, so a pipeline needs no parser: **0** 
 (drift, a rule broken), **2** a usage or configuration error. `check --json` emits the same findings as one document
 when a script would rather not parse the text.
 
-What `diff` will add in 0.2.0 — what appeared, vanished, or changed unit, type or stability between two registry
+What `diff` will add in 0.3.0 — what appeared, vanished, or changed unit, type or stability between two registry
 revisions — is **not** in this release, and the command does not exist yet.
 
 ## Continuous integration
@@ -125,13 +129,13 @@ acceptance job is deliberately not required, so a skipped job cannot block a rel
 
 ## Status
 
-`v0.1.0`. Read [docs/PRD.md](docs/PRD.md) for what it is meant to become, and [CONTRIBUTING.md](CONTRIBUTING.md) for
+`v0.2.1`. Read [docs/PRD.md](docs/PRD.md) for what it is meant to become, and [CONTRIBUTING.md](CONTRIBUTING.md) for
 the branch, gate and review rules.
 
 ## Install
 
 ```
-go install github.com/algoboy-kevin/go-paul/cmd/paul@v0.1.0    # pinned
+go install github.com/algoboy-kevin/go-paul/cmd/paul@v0.2.1    # pinned
 go install github.com/algoboy-kevin/go-paul/cmd/paul@latest    # newest
 paul version
 ```
