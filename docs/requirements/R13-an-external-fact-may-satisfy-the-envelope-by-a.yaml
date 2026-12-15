@@ -11,28 +11,34 @@ blocked: false
 criteria:
   - id: R13.1
     text: 'A registry row may declare `external: true`. Only a `shape: fact` row may; the JSON schema accepts it, the model carries it (`Row.External bool`), absent means false, and it survives a registry write/read round trip.'
-    state: not_run
-    evidence_level: none
+    state: passed
+    evidence: '"if !loaded.Rows["rec1_fills"].External {" -- internal/registry/external_test.go:80'
+    evidence_level: unit
   - id: R13.2
     text: '`events.envelope_overrides` maps a row id to envelope-field → mapping. A mapping is exactly one of: a bare string naming a column the row''s sources declare (a substitution); `{constant: "<value>"}`; `{waived: "<why>"}`. Strictly decoded: an unknown key, an unknown row, a field not in `required_envelope`, a column no source declares, the same source column mapped twice, `{waived: …}` with an empty why, or a value of another shape each produce the finding `event.envelope-override-invalid` naming row, field and reason.'
-    state: not_run
-    evidence_level: none
+    state: passed
+    evidence: '"if !strings.Contains(v.Detail, test.reason) {" -- internal/check/envelope_overrides_test.go:164'
+    evidence_level: unit
   - id: R13.3
     text: 'Only an `external: true` row may be named by an override. An override naming a non-external row (or a row that does not exist) is the same finding: the check must not become a general escape hatch.'
-    state: not_run
-    evidence_level: none
+    state: passed
+    evidence: '"detail = fmt.Sprintf("names the row %q, which is not an external fact row: only a fact declared external: true may be judged by a mapping, or check becomes a general escape hatch", name)" -- internal/check/events.go:191'
+    evidence_level: unit
   - id: R13.4
     text: 'An external row whose missing fields all resolve passes the envelope judgement for those fields. A row with no overrides, and every non-external row, are judged exactly as R7.1 does today — same findings, same text.'
-    state: not_run
-    evidence_level: none
+    state: passed
+    evidence: '"if v.Code == CodeEnvelopeField || v.Code == CodeEnvelopeOverrideInvalid {" -- internal/check/envelope_overrides_test.go:50'
+    evidence_level: unit
   - id: R13.5
     text: 'Every applied override appears in check output as a notice naming row, field and what satisfied it (`wall_ns <- ts_ns`, `schema = "rec1.fills.v1"`, `mono_ns waived: <why>`), and in `--json` under `notices` — never as a silent pass.'
-    state: not_run
-    evidence_level: none
+    state: passed
+    evidence: '"if !strings.Contains(stdout, "note  "+w) && !strings.Contains(stdout, w) {" -- cmd/paul/check_envelope_overrides_test.go:48'
+    evidence_level: integration
   - id: R13.6
     text: 'Deliberate break: with `decision_seq` dropped from the row''s declared columns in the fixture, the `seq` substitution stops resolving and check re-fails with a finding — the mapping is verified, not skipped.'
-    state: not_run
-    evidence_level: none
+    state: passed
+    evidence: '"if v.Row != "rec1_fills" || v.Subject != "seq" {" -- internal/check/envelope_overrides_test.go:82'
+    evidence_level: unit
 body: |
   ## Statement
 

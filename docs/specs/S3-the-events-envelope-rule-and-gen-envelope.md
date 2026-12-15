@@ -5,7 +5,7 @@ summary: "the envelope is project policy: rules.yaml ships it commented as an ex
 state: draft
 requirements: [R10, R13]
 needs: [S2]
-paths: [".paul/rules.yaml", internal/check/rules.go, internal/check/events.go, internal/report, cmd/paul/gen.go]
+paths: [".paul/rules.yaml", internal/check/rules.go, internal/check/check.go, internal/check/events.go, internal/report, cmd/paul/gen.go, testdata]
 blocked: false
 body: ""
 ---
@@ -71,8 +71,9 @@ events:
   sources. A column that is not there is `event.envelope-override-invalid`, so a mapping
   that stops resolving re-fails instead of skipping the field.
 - The same source column may satisfy at most one field per row: two fields mapped to one
-  column is `event.envelope-override-invalid` naming the column, because one column cannot
-  be two different envelope fields.
+  column is `event.envelope-override-invalid` on the field that repeats the column, naming
+  the column and the field already using it, because one column cannot be two different
+  envelope fields.
 - Only an `external: true` row may be named. An override for a non-external row, or for a
   row the registry does not declare at all, is `event.envelope-override-invalid`: the check
   must not become a general escape hatch, and an override that names nothing is a policy
@@ -81,6 +82,12 @@ events:
   project does not require states a mapping nothing consumes.
 - A waiver carries a written reason: `{waived: ""}` (or whitespace) is
   `event.envelope-override-invalid`. The reason is printed on every run.
+- A mapping that does not verify leaves one finding for its field and no
+  `event.envelope-field` beside it: the fix is the mapping, not a column, and one defect
+  with two fixes is two findings nobody can act on. A field with no mapping at all on an
+  external row is `event.envelope-field`, exactly as R7.1 states it.
+- A field written with no value at all (`wall_ns:` with nothing after it) decodes to no
+  mapping and is `event.envelope-override-invalid`, never a silent empty waiver.
 - Every applied mapping is a **notice**, never a silent pass, in text and under `notices`
   in `--json`:
 

@@ -1,0 +1,48 @@
+{
+  "schema_version": 2,
+  "view": "complete",
+  "rows": {
+    "rec1_fills": {
+      "producer": "svc/rec1.go:1",
+      "producer_group": "svc",
+      "shape": "fact",
+      "stability": "internal",
+      "unit": "count",
+      "definition": "one row per fill the exchange connector recorded",
+      "owner": "svc",
+      "status": "active",
+      "external": true,
+      "sources": [
+        {
+          "store": "parquet",
+          "locator": "s3://lake/rec1/fills/dt=*/",
+          "role": "primary",
+          "columns": [
+            {
+              "name": "ts_ns",
+              "type": "int64"
+            },
+            {
+              "name": "venue",
+              "type": "string"
+            },
+            {
+              "name": "symbol",
+              "type": "string"
+            },
+            {
+              "name": "decision_seq",
+              "type": "int64"
+            },
+            {
+              "name": "session_id",
+              "type": "string"
+            }
+          ],
+          "verdict": "declared",
+          "verdict_as_of": "2026-12-15T00:00:00Z"
+        }
+      ]
+    }
+  }
+}
